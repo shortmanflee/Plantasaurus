@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 backend/data/
+backend/data-dev/
 node_modules/
 frontend/dist/
 .DS_Store
