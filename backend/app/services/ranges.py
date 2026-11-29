@@ -8,6 +8,7 @@ Each metric is paired with the Home Assistant device that measures it: the spot'
 for temperature, soil moisture and soil EC, and the area's humidity monitor for air humidity.
 """
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -49,7 +50,7 @@ class PlantRange(BaseModel):
     max: float | None
 
 
-class MetricRange(BaseModel):
+class MetricBounds(BaseModel):
     metric: Metric
     label: str
     unit: str
@@ -58,8 +59,11 @@ class MetricRange(BaseModel):
     conflict: bool = Field(description="True when the plants' ranges don't overlap, so no value suits them all")
     min_limited_by: list[int] = Field(description="Plant ids whose minimum sets the lower bound")
     max_limited_by: list[int] = Field(description="Plant ids whose maximum sets the upper bound")
-    plants: list[PlantRange] = Field(description="Every plant here, including those with no range for this metric")
     source: SensorRole = Field(description="Which device measures this: the spot's plant monitor or area's humidity monitor")
+
+
+class MetricRange(MetricBounds):
+    plants: list[PlantRange] = Field(description="Every plant here, including those with no range for this metric")
     sensor: HADeviceRef | None
 
 
@@ -99,31 +103,47 @@ def intersect(plants: list[Plant], spec: MetricSpec) -> dict:
     }
 
 
+def distinct_plants(plants) -> list[Plant]:
+    """One entry per plant, in the order ranges list them (name, then id)."""
+    unique = {p.id: p for p in plants}
+    return sorted(unique.values(), key=lambda p: (p.common_name.lower(), p.id))
+
+
 def current_plants(db: Session, spot_id: int) -> list[Plant]:
     instances = db.scalars(
         select(PlantInstance)
         .where(PlantInstance.current_spot_id == spot_id, PlantInstance.status == InstanceStatus.active.value)
         .options(selectinload(PlantInstance.plant))
     )
-    unique = {inst.plant_id: inst.plant for inst in instances}
-    return sorted(unique.values(), key=lambda p: (p.common_name.lower(), p.id))
+    return distinct_plants(inst.plant for inst in instances)
+
+
+def ranges_for_spots(spots: Iterable[Spot], plants_by_spot: Mapping[int, Iterable[Plant]]) -> dict[int, SpotRanges]:
+    """Ranges for many spots at once, from plants already loaded (no queries of its own).
+
+    `plants_by_spot` maps spot id to the plants currently there; duplicates are fine.
+    """
+    out: dict[int, SpotRanges] = {}
+    for spot in spots:
+        plants = distinct_plants(plants_by_spot.get(spot.id, ()))
+        sensors = {"plant_monitor": spot.plant_monitor, "humidity_monitor": spot.humidity_monitor}
+        out[spot.id] = SpotRanges(
+            spot_id=spot.id,
+            plant_count=len(plants),
+            metrics=[
+                MetricRange(
+                    metric=spec.metric,
+                    label=spec.label,
+                    unit=spec.unit,
+                    source=spec.source,
+                    sensor=sensors[spec.source],
+                    **intersect(plants, spec),
+                )
+                for spec in METRICS
+            ],
+        )
+    return out
 
 
 def spot_ranges(db: Session, spot: Spot) -> SpotRanges:
-    plants = current_plants(db, spot.id)
-    sensors = {"plant_monitor": spot.plant_monitor, "humidity_monitor": spot.humidity_monitor}
-    return SpotRanges(
-        spot_id=spot.id,
-        plant_count=len(plants),
-        metrics=[
-            MetricRange(
-                metric=spec.metric,
-                label=spec.label,
-                unit=spec.unit,
-                source=spec.source,
-                sensor=sensors[spec.source],
-                **intersect(plants, spec),
-            )
-            for spec in METRICS
-        ],
-    )
+    return ranges_for_spots([spot], {spot.id: current_plants(db, spot.id)})[spot.id]

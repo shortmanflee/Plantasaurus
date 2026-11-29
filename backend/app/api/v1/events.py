@@ -10,14 +10,9 @@ from app.models.enums import SYSTEM_EVENT_TYPES, EventType
 from app.schemas.common import Page
 from app.schemas.instance import EventCreate, EventRead, EventUpdate
 from app.services.crud import get_or_404, paginate
+from app.services.events import check_care_event
 
 router = APIRouter(prefix="/events", tags=["events"])
-
-_ACTION_HINT = (
-    "'{t}' events change placement, status or assessments and must be created via the "
-    "/instances/{{id}}/move|transplant|repot|retire|revive|propagate|assess endpoints"
-)
-
 
 @router.get("", response_model=Page[EventRead])
 def list_events(
@@ -50,12 +45,8 @@ def list_events(
     summary="Log a care/growth/note event (watered, fed, pruned, pest_disease, treated, flowered, fruited, harvested, photo, note)",
 )
 def create_event(payload: EventCreate, db: DB, user: CurrentUser) -> InstanceEvent:
-    if payload.event_type in SYSTEM_EVENT_TYPES:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _ACTION_HINT.format(t=payload.event_type.value))
+    when = check_care_event(payload.event_type, payload.occurred_at)
     get_or_404(db, PlantInstance, payload.instance_id, "Instance")
-    when = as_utc(payload.occurred_at) if payload.occurred_at else utcnow()
-    if when > utcnow():
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "occurred_at cannot be in the future")
     event = InstanceEvent(
         instance_id=payload.instance_id,
         event_type=payload.event_type.value,

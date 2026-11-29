@@ -16,7 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app import __version__
 from app.api.v1 import api_router
 from app.auth.security import SessionSigner
-from app.config import Settings, get_settings, resolve_secret_key
+from app.config import Settings, get_settings, resolve_secret_key, resolve_server_id
 from app.db import init_engine
 
 log = logging.getLogger("plantasaurus")
@@ -147,6 +147,7 @@ def create_app(settings: Settings | None = None, *, migrate: bool = True) -> Fas
         redoc_url="/api/redoc",
         openapi_url="/api/openapi.json",
     )
+    app.state.server_id = resolve_server_id(settings)
     app.state.session_signer = SessionSigner(resolve_secret_key(settings), settings.session_max_age_days * 86400)
     app.include_router(api_router)
     if settings.mcp_enabled:

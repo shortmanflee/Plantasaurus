@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import os
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -16,10 +17,22 @@ from fastapi import HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.config import get_settings
+from app import __version__
+from app.config import get_settings, resolve_server_id
 from app.db import utcnow
-from app.models import Area, HAConfig, HADevice, Spot
+from app.models import Area, HAConfig, HADevice, Plant, PlantInstance, Spot
+from app.models.enums import InstanceStatus
 from app.models.homeassistant import ROLE_FLAGS, DeviceRole, device_problem
+from app.schemas.location import AreaRead, OccupantSummary, SpotRead
+from app.schemas.snapshot import (
+    HASnapshot,
+    PlantRanges,
+    SnapshotPlant,
+    SnapshotServer,
+    SnapshotSpot,
+    SnapshotSpotRanges,
+)
+from app.services.ranges import METRICS, MetricBounds, ranges_for_spots
 
 log = logging.getLogger("plantasaurus.homeassistant")
 
@@ -256,6 +269,99 @@ def list_issues(db: Session) -> list[dict[str, Any]]:
                     }
                 )
     return issues
+
+
+def _plant_ranges(plant: Plant) -> PlantRanges:
+    bounds = {spec.metric: (spec.min_field, spec.max_field) for spec in METRICS}
+    bounds |= {"light_lux": ("min_light_lux", "max_light_lux"), "light_mmol": ("min_light_mmol", "max_light_mmol")}
+    return PlantRanges(
+        **{key: {"min": getattr(plant, lo), "max": getattr(plant, hi)} for key, (lo, hi) in bounds.items()}
+    )
+
+
+def build_snapshot(db: Session, *, include_archived: bool = False, server_id: str | None = None) -> HASnapshot:
+    """Everything the Home Assistant integration shows, in one payload.
+
+    Runs a fixed number of queries however many spots, plants and instances there are.
+    """
+    plants = list(db.scalars(select(Plant)))
+    plants_by_id = {p.id: p for p in plants}
+    areas = list(
+        db.scalars(select(Area).order_by(Area.sort_order, Area.name).options(selectinload(Area.spots)))
+    )
+    instances = list(
+        db.scalars(
+            select(PlantInstance)
+            .where(PlantInstance.status == InstanceStatus.active.value)
+            .options(selectinload(PlantInstance.current_position))
+        )
+    )
+
+    count: dict[int, int] = defaultdict(int)
+    rows: dict[int, int] = defaultdict(int)
+    spots_of: dict[int, set[int]] = defaultdict(set)
+    occupants: dict[int, list[OccupantSummary]] = defaultdict(list)
+    plants_by_spot: dict[int, list[Plant]] = defaultdict(list)
+    for inst in instances:
+        plant = plants_by_id[inst.plant_id]
+        count[plant.id] += inst.quantity
+        rows[plant.id] += 1
+        if inst.current_spot_id is None:
+            continue
+        spots_of[plant.id].add(inst.current_spot_id)
+        plants_by_spot[inst.current_spot_id].append(plant)
+        occupants[inst.current_spot_id].append(
+            OccupantSummary(
+                instance_id=inst.id,
+                plant_id=plant.id,
+                plant_name=plant.common_name,
+                nickname=inst.nickname,
+                quantity=inst.quantity,
+                position_id=inst.current_position_id,
+                position_label=inst.current_position.label if inst.current_position else None,
+            )
+        )
+
+    spots = [spot for area in areas for spot in area.spots if include_archived or not spot.archived]
+    ranges = ranges_for_spots(spots, plants_by_spot)
+    bounds_fields = set(MetricBounds.model_fields)
+    snapshot_spots = [
+        SnapshotSpot(
+            **SpotRead.model_validate(spot).model_dump(),
+            occupants=sorted(occupants.get(spot.id, []), key=lambda o: (o.plant_name.lower(), o.instance_id)),
+            ranges=SnapshotSpotRanges(
+                plant_count=ranges[spot.id].plant_count,
+                metrics=[MetricBounds(**m.model_dump(include=bounds_fields)) for m in ranges[spot.id].metrics],
+            ),
+        )
+        for spot in spots
+    ]
+    snapshot_plants = [
+        SnapshotPlant(
+            id=p.id,
+            common_name=p.common_name,
+            scientific_name=p.scientific_name,
+            cultivar=p.cultivar,
+            category=p.category,
+            openplantbook_pid=p.openplantbook_pid,
+            image_media_id=p.image_media_id,
+            sun_preference=p.sun_preference,
+            water_needs=p.water_needs,
+            ranges=_plant_ranges(p),
+            active_instance_count=count[p.id],
+            active_instance_rows=rows[p.id],
+            spot_ids=sorted(spots_of[p.id]),
+        )
+        for p in sorted(plants, key=lambda p: (p.common_name.lower(), p.id))
+    ]
+    return HASnapshot(
+        server=SnapshotServer(id=server_id or resolve_server_id(get_settings()), version=__version__),
+        generated_at=utcnow(),
+        areas=[AreaRead.model_validate(a) for a in areas],
+        spots=snapshot_spots,
+        plants=snapshot_plants,
+        issues=list_issues(db),
+    )
 
 
 def notify_issues(db: Session, config: HAConfig, conn: Connection) -> None:

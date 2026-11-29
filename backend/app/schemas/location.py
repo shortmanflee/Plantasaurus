@@ -139,7 +139,9 @@ class OccupantSummary(BaseModel):
     plant_id: int
     plant_name: str
     nickname: str | None
+    quantity: int = Field(description="How many identical plants this instance stands for")
     position_id: int | None
+    position_label: str | None
 
 
 class PositionNode(BaseModel):

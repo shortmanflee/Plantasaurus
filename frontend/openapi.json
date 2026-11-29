@@ -3,7 +3,7 @@
   "info": {
     "title": "Plantasaurus",
     "description": "Track the plants in your house and garden.\n\nAuthenticate with a session cookie (`/api/v1/auth/login`) or an API token (`Authorization: Bearer pts_\u2026`, created under `/api/v1/tokens`).",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "paths": {
     "/api/v1/auth/status": {
@@ -1730,6 +1730,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SpotRanges"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spots/{spot_id}/events": {
+      "post": {
+        "tags": [
+          "locations",
+          "events"
+        ],
+        "summary": "Log one care/observation event for every active plant in a spot (e.g. watered after irrigation)",
+        "description": "Creates one event per active instance currently in the spot, in a single transaction, and returns them. A spot with no active plants returns an empty list. Lifecycle event types are refused, as on POST /events.",
+        "operationId": "log_spot_event_api_v1_spots__spot_id__events_post",
+        "parameters": [
+          {
+            "name": "spot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Spot Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpotEventCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EventRead"
+                  },
+                  "title": "Response Log Spot Event Api V1 Spots  Spot Id  Events Post"
                 }
               }
             }
@@ -4102,6 +4160,50 @@
                   },
                   "type": "array",
                   "title": "Response List Issues Api V1 Homeassistant Issues Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/homeassistant/snapshot": {
+      "get": {
+        "tags": [
+          "home assistant"
+        ],
+        "summary": "Everything the Home Assistant integration shows, in one call",
+        "description": "The server's stable id and version, every area, every spot with its occupants and tolerable ranges, every plant with its care ranges and active instance count, and the current device issues. Archived spots are left out unless include_archived=true.",
+        "operationId": "get_snapshot_api_v1_homeassistant_snapshot_get",
+        "parameters": [
+          {
+            "name": "include_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Archived"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HASnapshot"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -6610,6 +6712,65 @@
         "title": "HAIssue",
         "description": "A device needing attention. Area-level devices (humidity monitors) have no spot."
       },
+      "HASnapshot": {
+        "properties": {
+          "api_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Api Version",
+            "default": 1
+          },
+          "server": {
+            "$ref": "#/components/schemas/SnapshotServer"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/AreaRead"
+            },
+            "type": "array",
+            "title": "Areas"
+          },
+          "spots": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotSpot"
+            },
+            "type": "array",
+            "title": "Spots",
+            "description": "Ordered by area, then spot sort order and name"
+          },
+          "plants": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotPlant"
+            },
+            "type": "array",
+            "title": "Plants",
+            "description": "Every plant, including ones with no active instances"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/HAIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "api_version",
+          "server",
+          "generated_at",
+          "areas",
+          "spots",
+          "plants",
+          "issues"
+        ],
+        "title": "HASnapshot"
+      },
       "HAStatus": {
         "properties": {
           "configured": {
@@ -7849,6 +8010,95 @@
         "type": "object",
         "title": "MediaUpdate"
       },
+      "MetricBounds": {
+        "properties": {
+          "metric": {
+            "type": "string",
+            "enum": [
+              "temperature",
+              "soil_moisture",
+              "soil_ec",
+              "air_humidity"
+            ],
+            "title": "Metric"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min",
+            "description": "Tolerable lower bound: the highest minimum of the plants here"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max",
+            "description": "Tolerable upper bound: the lowest maximum of the plants here"
+          },
+          "conflict": {
+            "type": "boolean",
+            "title": "Conflict",
+            "description": "True when the plants' ranges don't overlap, so no value suits them all"
+          },
+          "min_limited_by": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Min Limited By",
+            "description": "Plant ids whose minimum sets the lower bound"
+          },
+          "max_limited_by": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Max Limited By",
+            "description": "Plant ids whose maximum sets the upper bound"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "plant_monitor",
+              "humidity_monitor"
+            ],
+            "title": "Source",
+            "description": "Which device measures this: the spot's plant monitor or area's humidity monitor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "metric",
+          "label",
+          "unit",
+          "min",
+          "max",
+          "conflict",
+          "min_limited_by",
+          "max_limited_by",
+          "source"
+        ],
+        "title": "MetricBounds"
+      },
       "MetricRange": {
         "properties": {
           "metric": {
@@ -7914,14 +8164,6 @@
             "title": "Max Limited By",
             "description": "Plant ids whose maximum sets the upper bound"
           },
-          "plants": {
-            "items": {
-              "$ref": "#/components/schemas/PlantRange"
-            },
-            "type": "array",
-            "title": "Plants",
-            "description": "Every plant here, including those with no range for this metric"
-          },
           "source": {
             "type": "string",
             "enum": [
@@ -7930,6 +8172,14 @@
             ],
             "title": "Source",
             "description": "Which device measures this: the spot's plant monitor or area's humidity monitor"
+          },
+          "plants": {
+            "items": {
+              "$ref": "#/components/schemas/PlantRange"
+            },
+            "type": "array",
+            "title": "Plants",
+            "description": "Every plant here, including those with no range for this metric"
           },
           "sensor": {
             "anyOf": [
@@ -7952,8 +8202,8 @@
           "conflict",
           "min_limited_by",
           "max_limited_by",
-          "plants",
           "source",
+          "plants",
           "sensor"
         ],
         "title": "MetricRange"
@@ -8431,6 +8681,11 @@
             ],
             "title": "Nickname"
           },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity",
+            "description": "How many identical plants this instance stands for"
+          },
           "position_id": {
             "anyOf": [
               {
@@ -8441,6 +8696,17 @@
               }
             ],
             "title": "Position Id"
+          },
+          "position_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Label"
           }
         },
         "type": "object",
@@ -8449,7 +8715,9 @@
           "plant_id",
           "plant_name",
           "nickname",
-          "position_id"
+          "quantity",
+          "position_id",
+          "position_label"
         ],
         "title": "OccupantSummary"
       },
@@ -9161,6 +9429,39 @@
           "max"
         ],
         "title": "PlantRange"
+      },
+      "PlantRanges": {
+        "properties": {
+          "temperature": {
+            "$ref": "#/components/schemas/RangeBounds"
+          },
+          "soil_moisture": {
+            "$ref": "#/components/schemas/RangeBounds"
+          },
+          "soil_ec": {
+            "$ref": "#/components/schemas/RangeBounds"
+          },
+          "air_humidity": {
+            "$ref": "#/components/schemas/RangeBounds"
+          },
+          "light_lux": {
+            "$ref": "#/components/schemas/RangeBounds"
+          },
+          "light_mmol": {
+            "$ref": "#/components/schemas/RangeBounds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "temperature",
+          "soil_moisture",
+          "soil_ec",
+          "air_humidity",
+          "light_lux",
+          "light_mmol"
+        ],
+        "title": "PlantRanges",
+        "description": "A plant's own care ranges. Keys match the metric names used in spot ranges, plus light."
       },
       "PlantRead": {
         "properties": {
@@ -10049,6 +10350,38 @@
         "type": "object",
         "title": "PropagateRequest"
       },
+      "RangeBounds": {
+        "properties": {
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          }
+        },
+        "type": "object",
+        "required": [
+          "min",
+          "max"
+        ],
+        "title": "RangeBounds"
+      },
       "RatingSummary": {
         "properties": {
           "count": {
@@ -10401,6 +10734,438 @@
         ],
         "title": "SetupRequest"
       },
+      "SnapshotPlant": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "common_name": {
+            "type": "string",
+            "title": "Common Name"
+          },
+          "scientific_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scientific Name"
+          },
+          "cultivar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cultivar"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "openplantbook_pid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openplantbook Pid"
+          },
+          "image_media_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Media Id"
+          },
+          "sun_preference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sun Preference"
+          },
+          "water_needs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Water Needs"
+          },
+          "ranges": {
+            "$ref": "#/components/schemas/PlantRanges"
+          },
+          "active_instance_count": {
+            "type": "integer",
+            "title": "Active Instance Count",
+            "description": "Sum of quantity across active instances"
+          },
+          "active_instance_rows": {
+            "type": "integer",
+            "title": "Active Instance Rows",
+            "description": "Number of active instances"
+          },
+          "spot_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Spot Ids",
+            "description": "Spots where the plant currently has active instances"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "common_name",
+          "scientific_name",
+          "cultivar",
+          "category",
+          "openplantbook_pid",
+          "image_media_id",
+          "sun_preference",
+          "water_needs",
+          "ranges",
+          "active_instance_count",
+          "active_instance_rows",
+          "spot_ids"
+        ],
+        "title": "SnapshotPlant"
+      },
+      "SnapshotServer": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Stable for the life of the server; survives restarts and restores"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "version"
+        ],
+        "title": "SnapshotServer"
+      },
+      "SnapshotSpot": {
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "spot_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spot Type",
+            "description": "e.g. windowsill, shelf, flowerbed, raised_bed, border, pot, hanging_basket, lawn"
+          },
+          "aspect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Aspect"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sun_exposure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SunExposure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "near_window": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Near Window"
+          },
+          "near_heat_source": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Near Heat Source"
+          },
+          "near_draught": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Near Draught"
+          },
+          "humidity_level": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Level"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_container": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Container"
+          },
+          "container_size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container Size"
+          },
+          "soil_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Soil Type"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "area_id": {
+            "type": "integer",
+            "title": "Area Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "image_media_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Media Id"
+          },
+          "sort_order": {
+            "type": "integer",
+            "title": "Sort Order"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          },
+          "attributes": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Attributes"
+          },
+          "irrigation_zone_device_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Irrigation Zone Device Id"
+          },
+          "plant_monitor_device_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plant Monitor Device Id"
+          },
+          "irrigation_zone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HADeviceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plant_monitor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HADeviceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "humidity_monitor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HADeviceRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The area's humidity monitor, inherited by the spot"
+          },
+          "occupants": {
+            "items": {
+              "$ref": "#/components/schemas/OccupantSummary"
+            },
+            "type": "array",
+            "title": "Occupants",
+            "description": "Active instances here, by plant name then instance id"
+          },
+          "ranges": {
+            "$ref": "#/components/schemas/SnapshotSpotRanges"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created_at",
+          "updated_at",
+          "spot_type",
+          "aspect",
+          "sun_exposure",
+          "near_window",
+          "near_heat_source",
+          "near_draught",
+          "humidity_level",
+          "is_container",
+          "container_size",
+          "soil_type",
+          "id",
+          "area_id",
+          "name",
+          "notes",
+          "image_media_id",
+          "sort_order",
+          "archived",
+          "attributes",
+          "irrigation_zone_device_id",
+          "plant_monitor_device_id",
+          "irrigation_zone",
+          "plant_monitor",
+          "humidity_monitor",
+          "occupants",
+          "ranges"
+        ],
+        "title": "SnapshotSpot"
+      },
+      "SnapshotSpotRanges": {
+        "properties": {
+          "plant_count": {
+            "type": "integer",
+            "title": "Plant Count",
+            "description": "Distinct plants (species/cultivars) currently in the spot"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/MetricBounds"
+            },
+            "type": "array",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plant_count",
+          "metrics"
+        ],
+        "title": "SnapshotSpotRanges"
+      },
       "SpotCreate": {
         "properties": {
           "irrigation_zone_device_id": {
@@ -10599,6 +11364,63 @@
           "name"
         ],
         "title": "SpotCreate"
+      },
+      "SpotEventCreate": {
+        "properties": {
+          "event_type": {
+            "$ref": "#/components/schemas/EventType",
+            "description": "A care or observation event type, e.g. watered or fed"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At",
+            "description": "Defaults to now"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          },
+          "instance_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instance Ids",
+            "description": "Only log for these instances. Each must be an active instance in the spot. Omit for all of them."
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_type"
+        ],
+        "title": "SpotEventCreate"
       },
       "SpotHistoryEntry": {
         "properties": {

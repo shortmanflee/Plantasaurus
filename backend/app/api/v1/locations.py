@@ -5,8 +5,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth.deps import DB, CurrentUser
-from app.models import Area, Media, Placement, PlantInstance, Position, Spot
+from app.models import Area, InstanceEvent, Media, Placement, Plant, PlantInstance, Position, Spot
 from app.models.enums import Environment, InstanceStatus
+from app.schemas.instance import EventRead, SpotEventCreate
 from app.schemas.location import (
     AreaCreate,
     AreaNode,
@@ -24,6 +25,7 @@ from app.schemas.location import (
 )
 from app.services.crud import apply_update, commit, ensure_exists, get_or_404
 from app.services.custom_fields import validate_attributes
+from app.services.events import check_care_event
 from app.services.homeassistant import validate_assignment
 from app.services.insights import SpotInsights, spot_insights
 from app.services.ranges import SpotRanges, spot_ranges
@@ -227,6 +229,53 @@ def get_spot_ranges(spot_id: int, db: DB, _: CurrentUser) -> SpotRanges:
     return spot_ranges(db, get_or_404(db, Spot, spot_id))
 
 
+@router.post(
+    "/spots/{spot_id}/events",
+    response_model=list[EventRead],
+    tags=["events"],
+    summary="Log one care/observation event for every active plant in a spot (e.g. watered after irrigation)",
+    description=(
+        "Creates one event per active instance currently in the spot, in a single transaction, and returns them. "
+        "A spot with no active plants returns an empty list. Lifecycle event types are refused, as on POST /events."
+    ),
+)
+def log_spot_event(spot_id: int, payload: SpotEventCreate, db: DB, user: CurrentUser) -> list[EventRead]:
+    when = check_care_event(payload.event_type, payload.occurred_at)
+    get_or_404(db, Spot, spot_id)
+    instances = list(
+        db.scalars(
+            select(PlantInstance)
+            .join(Plant, Plant.id == PlantInstance.plant_id)
+            .where(PlantInstance.current_spot_id == spot_id, PlantInstance.status == InstanceStatus.active.value)
+            .order_by(func.lower(Plant.common_name), PlantInstance.id)
+        )
+    )
+    if payload.instance_ids is not None:
+        wanted = set(payload.instance_ids)
+        if stray := sorted(wanted - {inst.id for inst in instances}):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"Not active instances in this spot: {', '.join(map(str, stray))}",
+            )
+        instances = [inst for inst in instances if inst.id in wanted]
+    events = [
+        InstanceEvent(
+            instance_id=inst.id,
+            event_type=payload.event_type.value,
+            occurred_at=when,
+            user_id=user.id,
+            notes=payload.notes,
+            data=dict(payload.data),
+        )
+        for inst in instances
+    ]
+    db.add_all(events)
+    db.flush()
+    created = [EventRead.model_validate(e) for e in events]  # before commit expires them
+    db.commit()
+    return created
+
+
 # ---- Positions -------------------------------------------------------------
 
 
@@ -291,6 +340,7 @@ def location_tree(db: DB, _: CurrentUser, include_archived: bool = False) -> lis
         .where(PlantInstance.status == InstanceStatus.active.value, PlantInstance.current_spot_id.is_not(None))
         .options(selectinload(PlantInstance.plant))
     )
+    labels = {p.id: p.label for area in areas for spot in area.spots for p in spot.positions}
     by_spot: dict[int, list[OccupantSummary]] = defaultdict(list)
     for inst in instances:
         by_spot[inst.current_spot_id].append(
@@ -299,7 +349,9 @@ def location_tree(db: DB, _: CurrentUser, include_archived: bool = False) -> lis
                 plant_id=inst.plant_id,
                 plant_name=inst.plant.common_name,
                 nickname=inst.nickname,
+                quantity=inst.quantity,
                 position_id=inst.current_position_id,
+                position_label=labels.get(inst.current_position_id),
             )
         )
 
