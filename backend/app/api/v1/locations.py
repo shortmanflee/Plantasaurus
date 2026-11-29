@@ -4,7 +4,6 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.v1.events import check_care_event
 from app.auth.deps import DB, CurrentUser
 from app.models import Area, InstanceEvent, Media, Placement, Plant, PlantInstance, Position, Spot
 from app.models.enums import Environment, InstanceStatus
@@ -26,6 +25,7 @@ from app.schemas.location import (
 )
 from app.services.crud import apply_update, commit, ensure_exists, get_or_404
 from app.services.custom_fields import validate_attributes
+from app.services.events import check_care_event
 from app.services.homeassistant import validate_assignment
 from app.services.insights import SpotInsights, spot_insights
 from app.services.ranges import SpotRanges, spot_ranges
