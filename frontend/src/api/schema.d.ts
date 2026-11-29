@@ -476,6 +476,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spots/{spot_id}/ranges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tolerable temperature, soil moisture, soil EC and air humidity for the plants currently in a spot
+         * @description Overlaps the Open Plantbook care ranges of every plant now in the spot. Temperature, soil moisture and soil EC are measured by the spot's plant monitor; air humidity by the area's humidity monitor.
+         */
+        get: operations["get_spot_ranges_api_v1_spots__spot_id__ranges_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/positions": {
         parameters: {
             query?: never;
@@ -977,7 +997,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** HA devices carrying the irrigation-zone or plant-monitor label, for assigning to spots */
+        /** HA devices carrying a role's label: irrigation zones and plant monitors (for spots) or humidity monitors (for areas) */
         get: operations["list_devices_api_v1_homeassistant_devices_get"];
         put?: never;
         post?: never;
@@ -994,7 +1014,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Spots whose assigned HA device has gone or lost its label */
+        /** Spots and areas whose assigned HA device has gone or lost its label */
         get: operations["list_issues_api_v1_homeassistant_issues_get"];
         put?: never;
         post?: never;
@@ -1226,6 +1246,11 @@ export interface components {
             attributes?: {
                 [key: string]: unknown;
             };
+            /**
+             * Humidity Monitor Device Id
+             * @description Home Assistant device labelled as a humidity monitor. Every spot in the area inherits it.
+             */
+            humidity_monitor_device_id?: string | null;
         };
         /** AreaNode */
         AreaNode: {
@@ -1256,8 +1281,14 @@ export interface components {
             attributes: {
                 [key: string]: unknown;
             };
+            /**
+             * Humidity Monitor Device Id
+             * @description Home Assistant device labelled as a humidity monitor. Every spot in the area inherits it.
+             */
+            humidity_monitor_device_id: string | null;
             /** Id */
             id: number;
+            humidity_monitor: components["schemas"]["HADeviceRef"] | null;
             /** Spots */
             spots: components["schemas"]["SpotNode"][];
         };
@@ -1290,8 +1321,14 @@ export interface components {
             attributes: {
                 [key: string]: unknown;
             };
+            /**
+             * Humidity Monitor Device Id
+             * @description Home Assistant device labelled as a humidity monitor. Every spot in the area inherits it.
+             */
+            humidity_monitor_device_id: string | null;
             /** Id */
             id: number;
+            humidity_monitor: components["schemas"]["HADeviceRef"] | null;
         };
         /** AreaUpdate */
         AreaUpdate: {
@@ -1308,6 +1345,11 @@ export interface components {
             attributes?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Humidity Monitor Device Id
+             * @description Home Assistant device labelled as a humidity monitor. Every spot in the area inherits it.
+             */
+            humidity_monitor_device_id?: string | null;
         };
         /**
          * Aspect
@@ -1678,6 +1720,11 @@ export interface components {
              */
             monitor_label?: string;
             /**
+             * Humidity Label
+             * @default humidity
+             */
+            humidity_label?: string;
+            /**
              * Notify In Ha
              * @default true
              */
@@ -1699,12 +1746,20 @@ export interface components {
             entities: string[];
             /** Last Seen At */
             last_seen_at: string | null;
-            /** Assigned Spot Ids */
+            /**
+             * Assigned Spot Ids
+             * @description For irrigation zones and plant monitors
+             */
             assigned_spot_ids: number[];
+            /**
+             * Assigned Area Ids
+             * @description For humidity monitors
+             */
+            assigned_area_ids: number[];
         };
         /**
          * HADeviceRef
-         * @description An HA device as assigned to a spot. `problem` is set when it needs attention.
+         * @description An HA device as assigned to a spot or area. `problem` is set when it needs attention.
          */
         HADeviceRef: {
             /** Device Id */
@@ -1721,12 +1776,15 @@ export interface components {
             /** Missing Since */
             missing_since: string | null;
         };
-        /** HAIssue */
+        /**
+         * HAIssue
+         * @description A device needing attention. Area-level devices (humidity monitors) have no spot.
+         */
         HAIssue: {
             /** Spot Id */
-            spot_id: number;
+            spot_id: number | null;
             /** Spot Name */
-            spot_name: string;
+            spot_name: string | null;
             /** Area Id */
             area_id: number;
             /** Area Name */
@@ -1735,7 +1793,7 @@ export interface components {
              * Role
              * @enum {string}
              */
-            role: "irrigation_zone" | "plant_monitor";
+            role: "irrigation_zone" | "plant_monitor" | "humidity_monitor";
             /** Device Id */
             device_id: string;
             /** Device Name */
@@ -1762,6 +1820,8 @@ export interface components {
             irrigation_label: string;
             /** Monitor Label */
             monitor_label: string;
+            /** Humidity Label */
+            humidity_label: string;
             /** Notify In Ha */
             notify_in_ha: boolean;
             /** Sync Interval Seconds */
@@ -2076,6 +2136,55 @@ export interface components {
             /** Event Id */
             event_id?: number | null;
         };
+        /** MetricRange */
+        MetricRange: {
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "temperature" | "soil_moisture" | "soil_ec" | "air_humidity";
+            /** Label */
+            label: string;
+            /** Unit */
+            unit: string;
+            /**
+             * Min
+             * @description Tolerable lower bound: the highest minimum of the plants here
+             */
+            min: number | null;
+            /**
+             * Max
+             * @description Tolerable upper bound: the lowest maximum of the plants here
+             */
+            max: number | null;
+            /**
+             * Conflict
+             * @description True when the plants' ranges don't overlap, so no value suits them all
+             */
+            conflict: boolean;
+            /**
+             * Min Limited By
+             * @description Plant ids whose minimum sets the lower bound
+             */
+            min_limited_by: number[];
+            /**
+             * Max Limited By
+             * @description Plant ids whose maximum sets the upper bound
+             */
+            max_limited_by: number[];
+            /**
+             * Plants
+             * @description Every plant here, including those with no range for this metric
+             */
+            plants: components["schemas"]["PlantRange"][];
+            /**
+             * Source
+             * @description Which device measures this: the spot's plant monitor or area's humidity monitor
+             * @enum {string}
+             */
+            source: "plant_monitor" | "humidity_monitor";
+            sensor: components["schemas"]["HADeviceRef"] | null;
+        };
         /** MoveRequest */
         MoveRequest: {
             /** Spot Id */
@@ -2378,6 +2487,17 @@ export interface components {
             end_reasons: {
                 [key: string]: number;
             };
+        };
+        /** PlantRange */
+        PlantRange: {
+            /** Plant Id */
+            plant_id: number;
+            /** Plant Name */
+            plant_name: string;
+            /** Min */
+            min: number | null;
+            /** Max */
+            max: number | null;
         };
         /** PlantRead */
         PlantRead: {
@@ -2876,10 +2996,24 @@ export interface components {
             plant_monitor_device_id: string | null;
             irrigation_zone: components["schemas"]["HADeviceRef"] | null;
             plant_monitor: components["schemas"]["HADeviceRef"] | null;
+            /** @description The area's humidity monitor, inherited by the spot */
+            humidity_monitor: components["schemas"]["HADeviceRef"] | null;
             /** Positions */
             positions: components["schemas"]["PositionNode"][];
             /** Unpositioned Occupants */
             unpositioned_occupants: components["schemas"]["OccupantSummary"][];
+        };
+        /** SpotRanges */
+        SpotRanges: {
+            /** Spot Id */
+            spot_id: number;
+            /**
+             * Plant Count
+             * @description Distinct plants (species/cultivars) currently in the spot
+             */
+            plant_count: number;
+            /** Metrics */
+            metrics: components["schemas"]["MetricRange"][];
         };
         /** SpotRead */
         SpotRead: {
@@ -2937,6 +3071,8 @@ export interface components {
             plant_monitor_device_id: string | null;
             irrigation_zone: components["schemas"]["HADeviceRef"] | null;
             plant_monitor: components["schemas"]["HADeviceRef"] | null;
+            /** @description The area's humidity monitor, inherited by the spot */
+            humidity_monitor: components["schemas"]["HADeviceRef"] | null;
         };
         /** SpotUpdate */
         SpotUpdate: {
@@ -4303,6 +4439,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpotInsights"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_spot_ranges_api_v1_spots__spot_id__ranges_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spot_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpotRanges"];
                 };
             };
             /** @description Validation Error */
@@ -5786,7 +5953,7 @@ export interface operations {
     list_devices_api_v1_homeassistant_devices_get: {
         parameters: {
             query: {
-                role: "irrigation_zone" | "plant_monitor";
+                role: "irrigation_zone" | "plant_monitor" | "humidity_monitor";
                 refresh?: boolean;
             };
             header?: never;

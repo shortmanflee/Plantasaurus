@@ -23,7 +23,7 @@
 
   "forwardPorts": [8000, 5173],
   "portsAttributes": {
-    "8000": { "label": "Backend (uvicorn)" },
+    "8000": { "label": "Backend API (uvicorn)", "onAutoForward": "silent" },
     "5173": { "label": "Frontend (Vite)", "onAutoForward": "openBrowser" }
   },
 

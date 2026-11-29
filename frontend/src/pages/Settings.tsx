@@ -577,7 +577,8 @@ function HomeAssistantSettings({ isAdmin }: { isAdmin: boolean }) {
         {status.issue_count > 0 && <Badge color="orange">{status.issue_count} device issue{status.issue_count === 1 ? "" : "s"}</Badge>}
       </Group>
       <Text size="sm" c="dimmed">
-        Assign Home Assistant irrigation zones and plant monitors to spots. Plantasaurus lists devices that carry the labels below,
+        Assign Home Assistant irrigation zones and plant monitors to spots, and humidity monitors to areas (each spot in the area
+        uses it). Plantasaurus lists devices that carry the labels below,
         and checks {status.sync_interval_seconds > 0 ? `every ${Math.round(status.sync_interval_seconds / 60)} min` : "on demand"} that
         assigned devices still exist.
       </Text>
@@ -606,12 +607,14 @@ function HAConfigForm({ status }: { status: S["HAStatus"] }) {
       token: "",
       irrigation_label: status.irrigation_label,
       monitor_label: status.monitor_label,
+      humidity_label: status.humidity_label,
       notify_in_ha: status.notify_in_ha,
     },
     validate: {
       url: (v: string) => (!v || /^https?:\/\//.test(v) ? null : "Must start with http:// or https://"),
       irrigation_label: (v: string) => (v.trim() ? null : "Required"),
       monitor_label: (v: string) => (v.trim() ? null : "Required"),
+      humidity_label: (v: string) => (v.trim() ? null : "Required"),
     },
   });
   const save = useApiMutation(
@@ -646,9 +649,10 @@ function HAConfigForm({ status }: { status: S["HAStatus"] }) {
           autoComplete="off"
           {...form.getInputProps("token")}
         />
-        <SimpleGrid cols={2}>
+        <SimpleGrid cols={{ base: 1, sm: 3 }}>
           <TextInput label="Irrigation zone label" {...form.getInputProps("irrigation_label")} />
           <TextInput label="Plant monitor label" {...form.getInputProps("monitor_label")} />
+          <TextInput label="Humidity monitor label" {...form.getInputProps("humidity_label")} />
         </SimpleGrid>
         <Switch
           label="Also raise a Home Assistant notification when assigned devices go missing"

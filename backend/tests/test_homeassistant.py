@@ -15,6 +15,7 @@ class FakeHA:
             "zone1": {"name": "Front Lawn Zone", "area": "Garden", "labels": {"Irrigation Zone"}},
             "zone2": {"name": "Veg Bed Zone", "area": "Garden", "labels": {"Irrigation Zone"}},
             "mon1": {"name": "Flower Care 1", "area": "Living Room", "labels": {"plant"}},
+            "hum1": {"name": "Lounge Thermo-Hygrometer", "area": "Living Room", "labels": {"humidity"}},
             "other": {"name": "TV", "area": "Living Room", "labels": set()},
         }
         self.notifications: dict[str, dict] = {}
@@ -30,13 +31,16 @@ class FakeHA:
         v = json.loads(request.content)["variables"]
         zones = [d for d, info in self.devices.items() if v["zone_label"] in info["labels"]]
         monitors = [d for d, info in self.devices.items() if v["monitor_label"] in info["labels"]]
-        ids = dict.fromkeys(zones + monitors + v["check_ids"])
+        humidity = [d for d, info in self.devices.items() if v["humidity_label"] in info["labels"]]
+        ids = dict.fromkeys(zones + monitors + humidity + v["check_ids"])
         devices = [
             {"id": d, "name": self.devices[d]["name"], "area": self.devices[d]["area"], "manufacturer": None,
              "model": None, "entities": [f"sensor.{d}_moisture"]}
             for d in ids if d in self.devices
         ]
-        return httpx.Response(200, text=json.dumps({"zones": zones, "monitors": monitors, "devices": devices}))
+        return httpx.Response(
+            200, text=json.dumps({"zones": zones, "monitors": monitors, "humidity": humidity, "devices": devices})
+        )
 
     def create(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -201,3 +205,61 @@ def test_config_requires_admin(connected):
     connected.post("/api/v1/auth/login", json={"username": "bob", "password": "password123"})
     assert connected.put("/api/v1/homeassistant/config", json={"url": HA}).status_code == 403
     assert connected.get("/api/v1/homeassistant/status").status_code == 200
+
+
+def test_humidity_monitor_is_set_per_area_and_inherited_by_spots(connected, fake_ha, garden):
+    living, sill = garden["living"], garden["sill"]
+    devices = connected.get("/api/v1/homeassistant/devices", params={"role": "humidity_monitor"}).json()
+    assert [d["device_id"] for d in devices] == ["hum1"]
+    assert connected.get("/api/v1/homeassistant/status").json()["humidity_label"] == "humidity"
+
+    # wrong label is refused
+    r = connected.patch(f"/api/v1/areas/{living['id']}", json={"humidity_monitor_device_id": "mon1"})
+    assert r.status_code == 422
+    r = connected.patch(f"/api/v1/areas/{living['id']}", json={"humidity_monitor_device_id": "hum1"})
+    assert r.status_code == 200
+    assert r.json()["humidity_monitor"]["name"] == "Lounge Thermo-Hygrometer"
+
+    # cascades to every spot in the area, but not other areas
+    spot = connected.get(f"/api/v1/spots/{sill['id']}").json()
+    assert spot["humidity_monitor"]["device_id"] == "hum1"
+    assert connected.get(f"/api/v1/spots/{garden['bed']['id']}").json()["humidity_monitor"] is None
+    tree = {a["name"]: a for a in connected.get("/api/v1/locations/tree").json()}
+    assert tree["Living Room"]["humidity_monitor"]["device_id"] == "hum1"
+    assert tree["Living Room"]["spots"][0]["humidity_monitor"]["device_id"] == "hum1"
+
+    # one sensor may cover several areas
+    r = connected.patch(f"/api/v1/areas/{garden['garden']['id']}", json={"humidity_monitor_device_id": "hum1"})
+    assert r.status_code == 200
+    devices = connected.get("/api/v1/homeassistant/devices", params={"role": "humidity_monitor", "refresh": False}).json()
+    assert sorted(devices[0]["assigned_area_ids"]) == sorted([living["id"], garden["garden"]["id"]])
+
+    # can be set on create
+    area = connected.post("/api/v1/areas", json={"name": "Greenhouse", "humidity_monitor_device_id": "hum1"}).json()
+    assert area["humidity_monitor"]["device_id"] == "hum1"
+    connected.patch(f"/api/v1/areas/{area['id']}", json={"humidity_monitor_device_id": None})
+    connected.patch(f"/api/v1/areas/{garden['garden']['id']}", json={"humidity_monitor_device_id": None})
+
+    # removal in HA is flagged on the area, with a notification
+    del fake_ha.devices["hum1"]
+    assert connected.post("/api/v1/homeassistant/sync").json()["issue_count"] == 1
+    [issue] = connected.get("/api/v1/homeassistant/issues").json()
+    assert issue["role"] == "humidity_monitor" and issue["area_id"] == living["id"] and issue["spot_id"] is None
+    assert issue["device_name"] == "Lounge Thermo-Hygrometer" and issue["problem"] == "deleted"
+    assert connected.get(f"/api/v1/spots/{sill['id']}").json()["humidity_monitor"]["problem"] == "deleted"
+    note = fake_ha.notifications["plantasaurus_missing_devices"]
+    assert "**Living Room**: humidity monitor" in note["message"]
+
+    # unrelated area edits still work; clearing resolves it
+    assert connected.patch(f"/api/v1/areas/{living['id']}", json={"description": "hi"}).status_code == 200
+    connected.patch(f"/api/v1/areas/{living['id']}", json={"humidity_monitor_device_id": None})
+    assert connected.post("/api/v1/homeassistant/sync").json()["issue_count"] == 0
+    assert "plantasaurus_missing_devices" not in fake_ha.notifications
+
+
+def test_humidity_label_is_configurable(connected, fake_ha):
+    fake_ha.devices["hum2"] = {"name": "Bathroom Sensor", "area": None, "labels": {"Hygrometer"}}
+    r = connected.put("/api/v1/homeassistant/config", json={"url": HA, "humidity_label": "Hygrometer"})
+    assert r.status_code == 200 and r.json()["humidity_label"] == "Hygrometer"
+    devices = connected.get("/api/v1/homeassistant/devices", params={"role": "humidity_monitor"}).json()
+    assert [d["device_id"] for d in devices] == ["hum2"]

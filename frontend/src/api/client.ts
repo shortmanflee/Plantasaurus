@@ -9,8 +9,13 @@ declare global {
   }
 }
 
-/** URL prefix the app is served under ("/" normally, "/api/hassio_ingress/<token>/" under HA ingress). */
-export const BASE_PATH: string = window.__BASE_PATH__ ?? "/";
+/**
+ * URL prefix the app is served under ("/" normally, "/api/hassio_ingress/<token>/" under HA ingress).
+ * The backend injects __BASE_PATH__; under the Vite dev server we fall back to Vite's base, which is
+ * an absolute prefix when proxied through code-server (and "./" in builds, which we ignore).
+ */
+const viteBase = import.meta.env.BASE_URL;
+export const BASE_PATH: string = window.__BASE_PATH__ ?? (viteBase.startsWith("/") ? viteBase : "/");
 
 export const api = createClient<paths>({
   baseUrl: BASE_PATH.replace(/\/$/, ""),

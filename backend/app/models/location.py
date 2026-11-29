@@ -19,10 +19,21 @@ class Area(TimestampMixin, Base):
     image_media_id: Mapped[int | None] = mapped_column(ForeignKey("media.id", ondelete="SET NULL"))
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     attributes: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # Home Assistant device measuring air humidity for the whole area; its spots inherit it.
+    humidity_monitor_device_id: Mapped[str | None] = mapped_column(String(64), index=True)
 
+    humidity_monitor_device: Mapped[HADevice | None] = relationship(
+        primaryjoin=lambda: foreign(Area.humidity_monitor_device_id) == HADevice.device_id,
+        viewonly=True,
+        lazy="selectin",
+    )
     spots: Mapped[list["Spot"]] = relationship(
         back_populates="area", cascade="all, delete-orphan", order_by="Spot.sort_order, Spot.name"
     )
+
+    @property
+    def humidity_monitor(self) -> dict[str, Any] | None:
+        return device_ref(self.humidity_monitor_device_id, self.humidity_monitor_device, "humidity_monitor")
 
 
 class Spot(TimestampMixin, Base):
@@ -75,6 +86,11 @@ class Spot(TimestampMixin, Base):
     @property
     def plant_monitor(self) -> dict[str, Any] | None:
         return device_ref(self.plant_monitor_device_id, self.plant_monitor_device, "plant_monitor")
+
+    @property
+    def humidity_monitor(self) -> dict[str, Any] | None:
+        """Inherited from the spot's area."""
+        return self.area.humidity_monitor if self.area else None
 
 
 class Position(TimestampMixin, Base):

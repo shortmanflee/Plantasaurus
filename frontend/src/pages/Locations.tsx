@@ -60,6 +60,7 @@ export default function Locations() {
                 <Badge color={ENV_COLORS[area.environment]} variant="light">
                   {label(ENVIRONMENTS, area.environment)}
                 </Badge>
+                {area.humidity_monitor && <DeviceBadge role="humidity_monitor" device={area.humidity_monitor} note="shared by every spot here" />}
                 <Anchor component={Link} to={`/instances?area=${area.id}`} size="sm">
                   {area.spots.reduce((n, s) => n + s.unpositioned_occupants.length + s.positions.reduce((m, p) => m + p.occupants.length, 0), 0)} plants
                 </Anchor>

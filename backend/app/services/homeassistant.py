@@ -19,20 +19,24 @@ from sqlalchemy.orm import Session, selectinload
 from app.config import get_settings
 from app.db import utcnow
 from app.models import Area, HAConfig, HADevice, Spot
-from app.models.homeassistant import DeviceRole, device_problem
+from app.models.homeassistant import ROLE_FLAGS, DeviceRole, device_problem
 
 log = logging.getLogger("plantasaurus.homeassistant")
 
-ROLES: tuple[DeviceRole, ...] = ("irrigation_zone", "plant_monitor")
-ROLE_LABELS = {"irrigation_zone": "irrigation zone", "plant_monitor": "plant monitor"}
+ROLES: tuple[DeviceRole, ...] = ("irrigation_zone", "plant_monitor", "humidity_monitor")
+ROLE_LABELS = {"irrigation_zone": "irrigation zone", "plant_monitor": "plant monitor", "humidity_monitor": "humidity monitor"}
+# Spot roles are assigned per spot; area roles per area (and inherited by the area's spots).
+SPOT_ROLES: tuple[DeviceRole, ...] = ("irrigation_zone", "plant_monitor")
+AREA_ROLES: tuple[DeviceRole, ...] = ("humidity_monitor",)
 NOTIFICATION_ID = "plantasaurus_missing_devices"
 SUPERVISOR_URL = "http://supervisor/core"
 
 DEVICES_TEMPLATE = """
 {%- set zones = label_devices(zone_label) -%}
 {%- set monitors = label_devices(monitor_label) -%}
+{%- set humidity = label_devices(humidity_label) -%}
 {%- set ns = namespace(devices=[]) -%}
-{%- for d in (zones + monitors + check_ids) | unique -%}
+{%- for d in (zones + monitors + humidity + check_ids) | unique -%}
   {%- if device_attr(d, 'id') -%}
     {%- set ns.devices = ns.devices + [{
       "id": d,
@@ -44,7 +48,7 @@ DEVICES_TEMPLATE = """
     }] -%}
   {%- endif -%}
 {%- endfor -%}
-{{ {"zones": zones, "monitors": monitors, "devices": ns.devices} | tojson }}
+{{ {"zones": zones, "monitors": monitors, "humidity": humidity, "devices": ns.devices} | tojson }}
 """
 
 
@@ -100,14 +104,19 @@ def _request(conn: Connection, method: str, path: str, body: dict[str, Any]) -> 
     return resp
 
 
-def fetch_devices(conn: Connection, zone_label: str, monitor_label: str, check_ids: list[str]) -> dict[str, Any]:
+def fetch_devices(conn: Connection, config: HAConfig, check_ids: list[str]) -> dict[str, Any]:
     resp = _request(
         conn,
         "POST",
         "/api/template",
         {
             "template": DEVICES_TEMPLATE,
-            "variables": {"zone_label": zone_label, "monitor_label": monitor_label, "check_ids": check_ids},
+            "variables": {
+                "zone_label": config.irrigation_label,
+                "monitor_label": config.monitor_label,
+                "humidity_label": config.humidity_label,
+                "check_ids": check_ids,
+            },
         },
     )
     try:
@@ -119,7 +128,7 @@ def fetch_devices(conn: Connection, zone_label: str, monitor_label: str, check_i
 
 
 def _assigned(db: Session) -> dict[DeviceRole, dict[str, list[int]]]:
-    """role -> device_id -> spot ids."""
+    """role -> device_id -> spot ids (for spot roles) or area ids (for area roles)."""
     out: dict[DeviceRole, dict[str, list[int]]] = {role: {} for role in ROLES}
     rows = db.execute(select(Spot.id, Spot.irrigation_zone_device_id, Spot.plant_monitor_device_id)).all()
     for spot_id, zone, monitor in rows:
@@ -127,6 +136,9 @@ def _assigned(db: Session) -> dict[DeviceRole, dict[str, list[int]]]:
             out["irrigation_zone"].setdefault(zone, []).append(spot_id)
         if monitor:
             out["plant_monitor"].setdefault(monitor, []).append(spot_id)
+    for area_id, humidity in db.execute(select(Area.id, Area.humidity_monitor_device_id)).all():
+        if humidity:
+            out["humidity_monitor"].setdefault(humidity, []).append(area_id)
     return out
 
 
@@ -140,9 +152,9 @@ def sync(db: Session, *, notify: bool = True) -> HAConfig:
     if conn is None:
         raise HAError("Home Assistant is not configured")
     assigned = _assigned(db)
-    assigned_ids = set(assigned["irrigation_zone"]) | set(assigned["plant_monitor"])
+    assigned_ids = set().union(*(assigned[role] for role in ROLES))
     try:
-        data = fetch_devices(conn, config.irrigation_label, config.monitor_label, sorted(assigned_ids))
+        data = fetch_devices(conn, config, sorted(assigned_ids))
     except HAError as exc:
         config.last_sync_error = str(exc)
         db.commit()
@@ -158,7 +170,11 @@ def sync(db: Session, *, notify: bool = True) -> HAConfig:
 
 def apply_snapshot(db: Session, data: dict[str, Any], assigned: dict[DeviceRole, dict[str, list[int]]]) -> None:
     now = utcnow()
-    zones, monitors = set(data.get("zones") or []), set(data.get("monitors") or [])
+    labelled = {
+        "irrigation_zone": set(data.get("zones") or []),
+        "plant_monitor": set(data.get("monitors") or []),
+        "humidity_monitor": set(data.get("humidity") or []),
+    }
     found = {d["id"]: d for d in data["devices"] if isinstance(d, dict) and d.get("id")}
     rows = {row.device_id: row for row in db.scalars(select(HADevice))}
 
@@ -173,15 +189,17 @@ def apply_snapshot(db: Session, data: dict[str, Any], assigned: dict[DeviceRole,
         row.model = info.get("model")
         row.entities = [e for e in info.get("entities") or [] if isinstance(e, str)]
         row.exists_in_ha = True
-        row.is_irrigation_zone = device_id in zones
-        row.is_plant_monitor = device_id in monitors
+        for role in ROLES:
+            setattr(row, ROLE_FLAGS[role], device_id in labelled[role])
         row.last_seen_at = now
 
     for device_id, row in rows.items():
         if device_id not in found:
-            row.exists_in_ha = row.is_irrigation_zone = row.is_plant_monitor = False
+            row.exists_in_ha = False
+            for role in ROLES:
+                setattr(row, ROLE_FLAGS[role], False)
         roles = [role for role in ROLES if device_id in assigned[role]]
-        if not roles and not row.is_irrigation_zone and not row.is_plant_monitor:
+        if not roles and not any(row.has_role(role) for role in ROLES):
             db.delete(row)  # neither labelled nor in use: forget it
             continue
         broken = any(device_problem(row, role) for role in roles)
@@ -202,6 +220,25 @@ def list_issues(db: Session) -> list[dict[str, Any]]:
         .order_by(Spot.area_id, Spot.sort_order, Spot.name)
     )
     issues = []
+    areas = db.scalars(
+        select(Area).where(Area.humidity_monitor_device_id.is_not(None)).order_by(Area.sort_order, Area.name)
+    )
+    for area in areas:
+        ref = area.humidity_monitor
+        if ref and ref["problem"]:
+            issues.append(
+                {
+                    "spot_id": None,
+                    "spot_name": None,
+                    "area_id": area.id,
+                    "area_name": area.name,
+                    "role": "humidity_monitor",
+                    "device_id": ref["device_id"],
+                    "device_name": ref["name"],
+                    "problem": ref["problem"],
+                    "missing_since": ref["missing_since"],
+                }
+            )
     for spot in spots:
         for role, ref in (("irrigation_zone", spot.irrigation_zone), ("plant_monitor", spot.plant_monitor)):
             if ref and ref["problem"]:
@@ -225,14 +262,16 @@ def notify_issues(db: Session, config: HAConfig, conn: Connection) -> None:
     """Mirror the current issues into an HA persistent notification (only when they change)."""
     issues = list_issues(db) if config.notify_in_ha else []
     fingerprint = hashlib.sha1(
-        json.dumps(sorted((i["spot_id"], i["role"], i["device_id"], i["problem"]) for i in issues)).encode()
+        json.dumps(
+            sorted((i["area_id"], i["spot_id"] or 0, i["role"], i["device_id"], i["problem"]) for i in issues)
+        ).encode()
     ).hexdigest()
     if fingerprint == config.last_notified:
         return
     try:
         if issues:
             lines = [
-                f"- **{i['area_name']} → {i['spot_name']}**: {ROLE_LABELS[i['role']]} "
+                f"- **{i['area_name']}{' → ' + i['spot_name'] if i['spot_name'] else ''}**: {ROLE_LABELS[i['role']]} "
                 f"“{i['device_name'] or i['device_id']}” "
                 + ("was removed from Home Assistant" if i["problem"] == "deleted" else "no longer has its label")
                 for i in issues
@@ -243,8 +282,8 @@ def notify_issues(db: Session, config: HAConfig, conn: Connection) -> None:
                 "/api/services/persistent_notification/create",
                 {
                     "notification_id": NOTIFICATION_ID,
-                    "title": "Plantasaurus: spot devices need updating",
-                    "message": "\n".join(lines) + "\n\nReassign or remove them on each spot in Plantasaurus.",
+                    "title": "Plantasaurus: devices need updating",
+                    "message": "\n".join(lines) + "\n\nReassign or remove them on each area or spot in Plantasaurus.",
                 },
             )
         elif config.last_notified is not None:
@@ -256,11 +295,19 @@ def notify_issues(db: Session, config: HAConfig, conn: Connection) -> None:
     db.commit()
 
 
-def validate_assignment(db: Session, spot: Spot | None, role: DeviceRole, device_id: str | None) -> None:
-    """Check a device id being set on a spot is a current, correctly-labelled HA device."""
+def label_for(config: HAConfig, role: DeviceRole) -> str:
+    return {
+        "irrigation_zone": config.irrigation_label,
+        "plant_monitor": config.monitor_label,
+        "humidity_monitor": config.humidity_label,
+    }[role]
+
+
+def validate_assignment(db: Session, owner: Spot | Area | None, role: DeviceRole, device_id: str | None) -> None:
+    """Check a device id being set on a spot (or area) is a current, correctly-labelled HA device."""
     if device_id is None:
         return
-    current = getattr(spot, f"{role}_device_id") if spot else None
+    current = getattr(owner, f"{role}_device_id") if owner else None
     if device_id == current:
         return  # unchanged; don't block unrelated edits while a device is missing
     device = db.get(HADevice, device_id)
@@ -271,15 +318,14 @@ def validate_assignment(db: Session, spot: Spot | None, role: DeviceRole, device
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
         device = db.get(HADevice, device_id)
         if device_problem(device, role):
-            config = get_config(db)
-            label = config.irrigation_label if role == "irrigation_zone" else config.monitor_label
+            label = label_for(get_config(db), role)
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 f"Device {device_id} is not a Home Assistant device labelled '{label}'",
             )
     if role == "plant_monitor":
         other = db.scalar(
-            select(Spot).where(Spot.plant_monitor_device_id == device_id, Spot.id != (spot.id if spot else -1))
+            select(Spot).where(Spot.plant_monitor_device_id == device_id, Spot.id != (owner.id if owner else -1))
         )
         if other is not None:
             area = db.get(Area, other.area_id)

@@ -10,7 +10,7 @@ DEVICE_ID_PATTERN = r"^[A-Za-z0-9_\-]{1,64}$"
 
 
 class HADeviceRef(ResponseModel):
-    """An HA device as assigned to a spot. `problem` is set when it needs attention."""
+    """An HA device as assigned to a spot or area. `problem` is set when it needs attention."""
 
     device_id: str
     name: str | None
@@ -29,7 +29,8 @@ class HADeviceRead(ORMModel):
     model: str | None
     entities: list[str]
     last_seen_at: datetime | None
-    assigned_spot_ids: list[int] = Field(default_factory=list)
+    assigned_spot_ids: list[int] = Field(default_factory=list, description="For irrigation zones and plant monitors")
+    assigned_area_ids: list[int] = Field(default_factory=list, description="For humidity monitors")
 
 
 class HAStatus(ResponseModel):
@@ -39,6 +40,7 @@ class HAStatus(ResponseModel):
     token_set: bool
     irrigation_label: str
     monitor_label: str
+    humidity_label: str
     notify_in_ha: bool
     sync_interval_seconds: int
     last_sync_at: datetime | None
@@ -53,12 +55,15 @@ class HAConfigUpdate(BaseModel):
     )
     irrigation_label: str = Field(default="Irrigation Zone", min_length=1, max_length=128)
     monitor_label: str = Field(default="plant", min_length=1, max_length=128)
+    humidity_label: str = Field(default="humidity", min_length=1, max_length=128)
     notify_in_ha: bool = True
 
 
 class HAIssue(ResponseModel):
-    spot_id: int
-    spot_name: str
+    """A device needing attention. Area-level devices (humidity monitors) have no spot."""
+
+    spot_id: int | None
+    spot_name: str | None
     area_id: int
     area_name: str
     role: DeviceRole

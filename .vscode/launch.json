@@ -1,6 +1,8 @@
 {
   // Run (Ctrl+F5) or debug (F5) from the Run and Debug view.
-  // "Full stack" starts the backend and the Vite dev server together; open http://localhost:5173.
+  // "Full stack" starts the backend and the Vite dev server together and opens the app once Vite is
+  // ready (the URL Vite prints as "Open:" - http://localhost:5173, or the proxy URL under code-server/Coder).
+  // Port 8000 is the API; use the Vite URL during development.
   "version": "0.2.0",
   "configurations": [
     {
@@ -13,6 +15,23 @@
       "python": "${workspaceFolder}/backend/.venv/bin/python",
       "envFile": "${workspaceFolder}/.env",
       "env": { "PLANTASAURUS_DATA_DIR": "${workspaceFolder}/backend/data" },
+      "jinja": true,
+      "justMyCode": true,
+      "console": "integratedTerminal"
+    },
+    {
+      // Same as above but against backend/data-dev, seeded on first launch by scripts/seed_dev.py
+      // (login admin / admin1234). Run the "Reset dev data" task to start over.
+      "name": "Backend: uvicorn (dev data)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["app.asgi:app", "--reload", "--host", "0.0.0.0", "--port", "8000"],
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "envFile": "${workspaceFolder}/.env",
+      "env": { "PLANTASAURUS_DATA_DIR": "${workspaceFolder}/backend/data-dev" },
+      "preLaunchTask": "Seed dev data",
       "jinja": true,
       "justMyCode": true,
       "console": "integratedTerminal"
@@ -47,10 +66,12 @@
       "runtimeArgs": ["run", "dev", "--", "--host"],
       "cwd": "${workspaceFolder}/frontend",
       "console": "integratedTerminal",
-      "skipFiles": ["<node_internals>/**"]
+      "skipFiles": ["<node_internals>/**"],
+      "serverReadyAction": { "action": "openExternally", "pattern": "Open:\\s+(https?://\\S+)", "uriFormat": "%s" }
     },
     {
-      // VS Code's integrated browser; breakpoints in frontend/src work via Vite's source maps.
+      // VS Code's integrated browser (local VS Code only - not through a code-server/Coder proxy);
+      // breakpoints in frontend/src work via Vite's source maps. Start "Frontend: Vite" first.
       "name": "Frontend: browser",
       "type": "editor-browser",
       "request": "launch",
@@ -61,8 +82,15 @@
   "compounds": [
     {
       "name": "Full stack",
-      "configurations": ["Backend: uvicorn", "Frontend: Vite", "Frontend: browser"],
-      "stopAll": true
+      "configurations": ["Backend: uvicorn", "Frontend: Vite"],
+      "stopAll": true,
+      "presentation": { "group": "0-main", "order": 1 }
+    },
+    {
+      "name": "Full stack (dev data)",
+      "configurations": ["Backend: uvicorn (dev data)", "Frontend: Vite"],
+      "stopAll": true,
+      "presentation": { "group": "0-main", "order": 2 }
     }
   ]
 }

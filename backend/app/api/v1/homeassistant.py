@@ -4,7 +4,7 @@ from sqlalchemy import select
 from app.auth.deps import DB, AdminUser, CurrentUser
 from app.config import get_settings
 from app.models import HADevice
-from app.models.homeassistant import DeviceRole
+from app.models.homeassistant import ROLE_FLAGS, DeviceRole
 from app.schemas.homeassistant import HAConfigUpdate, HADeviceRead, HAIssue, HAStatus
 from app.services import homeassistant as ha
 
@@ -21,6 +21,7 @@ def _status(db) -> HAStatus:
         token_set=bool(conn and conn.token),
         irrigation_label=config.irrigation_label,
         monitor_label=config.monitor_label,
+        humidity_label=config.humidity_label,
         notify_in_ha=config.notify_in_ha,
         sync_interval_seconds=get_settings().ha_sync_interval_seconds,
         last_sync_at=config.last_sync_at,
@@ -58,11 +59,12 @@ def update_config(payload: HAConfigUpdate, db: DB, _: AdminUser) -> HAStatus:
     config.url, config.token = (url, token) if url else (None, None)
     config.irrigation_label = payload.irrigation_label.strip()
     config.monitor_label = payload.monitor_label.strip()
+    config.humidity_label = payload.humidity_label.strip()
     config.notify_in_ha = payload.notify_in_ha
     conn = ha.resolve_connection(config)
     if conn is not None:
         try:
-            ha.fetch_devices(conn, config.irrigation_label, config.monitor_label, [])
+            ha.fetch_devices(conn, config, [])
         except ha.HAError as exc:
             db.rollback()
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
@@ -83,20 +85,18 @@ def sync_now(db: DB, _: CurrentUser) -> HAStatus:
 @router.get(
     "/devices",
     response_model=list[HADeviceRead],
-    summary="HA devices carrying the irrigation-zone or plant-monitor label, for assigning to spots",
+    summary="HA devices carrying a role's label: irrigation zones and plant monitors (for spots) or humidity monitors (for areas)",
 )
 def list_devices(db: DB, _: CurrentUser, role: DeviceRole, refresh: bool = True) -> list[HADeviceRead]:
     if refresh:
         _sync_or_502(db)
-    flag = HADevice.is_irrigation_zone if role == "irrigation_zone" else HADevice.is_plant_monitor
+    flag = getattr(HADevice, ROLE_FLAGS[role])
     devices = list(db.scalars(select(HADevice).where(flag.is_(True)).order_by(HADevice.area_name, HADevice.name)))
     assigned = ha._assigned(db)[role]
-    return [
-        HADeviceRead.model_validate(d).model_copy(update={"assigned_spot_ids": assigned.get(d.device_id, [])})
-        for d in devices
-    ]
+    key = "assigned_area_ids" if role in ha.AREA_ROLES else "assigned_spot_ids"
+    return [HADeviceRead.model_validate(d).model_copy(update={key: assigned.get(d.device_id, [])}) for d in devices]
 
 
-@router.get("/issues", response_model=list[HAIssue], summary="Spots whose assigned HA device has gone or lost its label")
+@router.get("/issues", response_model=list[HAIssue], summary="Spots and areas whose assigned HA device has gone or lost its label")
 def list_issues(db: DB, _: CurrentUser) -> list[dict]:
     return ha.list_issues(db)

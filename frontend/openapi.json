@@ -1704,6 +1704,49 @@
         }
       }
     },
+    "/api/v1/spots/{spot_id}/ranges": {
+      "get": {
+        "tags": [
+          "locations"
+        ],
+        "summary": "Tolerable temperature, soil moisture, soil EC and air humidity for the plants currently in a spot",
+        "description": "Overlaps the Open Plantbook care ranges of every plant now in the spot. Temperature, soil moisture and soil EC are measured by the spot's plant monitor; air humidity by the area's humidity monitor.",
+        "operationId": "get_spot_ranges_api_v1_spots__spot_id__ranges_get",
+        "parameters": [
+          {
+            "name": "spot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Spot Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotRanges"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/positions": {
       "get": {
         "tags": [
@@ -3985,7 +4028,7 @@
         "tags": [
           "home assistant"
         ],
-        "summary": "HA devices carrying the irrigation-zone or plant-monitor label, for assigning to spots",
+        "summary": "HA devices carrying a role's label: irrigation zones and plant monitors (for spots) or humidity monitors (for areas)",
         "operationId": "list_devices_api_v1_homeassistant_devices_get",
         "parameters": [
           {
@@ -3995,7 +4038,8 @@
             "schema": {
               "enum": [
                 "irrigation_zone",
-                "plant_monitor"
+                "plant_monitor",
+                "humidity_monitor"
               ],
               "type": "string",
               "title": "Role"
@@ -4045,7 +4089,7 @@
         "tags": [
           "home assistant"
         ],
-        "summary": "Spots whose assigned HA device has gone or lost its label",
+        "summary": "Spots and areas whose assigned HA device has gone or lost its label",
         "operationId": "list_issues_api_v1_homeassistant_issues_get",
         "responses": {
           "200": {
@@ -4613,6 +4657,19 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Attributes"
+          },
+          "humidity_monitor_device_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_\\-]{1,64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Humidity Monitor Device Id",
+            "description": "Home Assistant device labelled as a humidity monitor. Every spot in the area inherits it."
           }
         },
         "type": "object",
@@ -4675,9 +4732,32 @@
             "type": "object",
             "title": "Attributes"
           },
+          "humidity_monitor_device_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_\\-]{1,64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Humidity Monitor Device Id",
+            "description": "Home Assistant device labelled as a humidity monitor. Every spot in the area inherits it."
+          },
           "id": {
             "type": "integer",
             "title": "Id"
+          },
+          "humidity_monitor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HADeviceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "spots": {
             "items": {
@@ -4697,7 +4777,9 @@
           "image_media_id",
           "sort_order",
           "attributes",
+          "humidity_monitor_device_id",
           "id",
+          "humidity_monitor",
           "spots"
         ],
         "title": "AreaNode"
@@ -4756,9 +4838,32 @@
             "type": "object",
             "title": "Attributes"
           },
+          "humidity_monitor_device_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_\\-]{1,64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Humidity Monitor Device Id",
+            "description": "Home Assistant device labelled as a humidity monitor. Every spot in the area inherits it."
+          },
           "id": {
             "type": "integer",
             "title": "Id"
+          },
+          "humidity_monitor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HADeviceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -4771,7 +4876,9 @@
           "image_media_id",
           "sort_order",
           "attributes",
-          "id"
+          "humidity_monitor_device_id",
+          "id",
+          "humidity_monitor"
         ],
         "title": "AreaRead"
       },
@@ -4844,6 +4951,19 @@
               }
             ],
             "title": "Attributes"
+          },
+          "humidity_monitor_device_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_\\-]{1,64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Humidity Monitor Device Id",
+            "description": "Home Assistant device labelled as a humidity monitor. Every spot in the area inherits it."
           }
         },
         "type": "object",
@@ -6214,6 +6334,13 @@
             "title": "Monitor Label",
             "default": "plant"
           },
+          "humidity_label": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Humidity Label",
+            "default": "humidity"
+          },
           "notify_in_ha": {
             "type": "boolean",
             "title": "Notify In Ha",
@@ -6297,7 +6424,16 @@
               "type": "integer"
             },
             "type": "array",
-            "title": "Assigned Spot Ids"
+            "title": "Assigned Spot Ids",
+            "description": "For irrigation zones and plant monitors"
+          },
+          "assigned_area_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Assigned Area Ids",
+            "description": "For humidity monitors"
           }
         },
         "type": "object",
@@ -6309,7 +6445,8 @@
           "model",
           "entities",
           "last_seen_at",
-          "assigned_spot_ids"
+          "assigned_spot_ids",
+          "assigned_area_ids"
         ],
         "title": "HADeviceRead"
       },
@@ -6379,16 +6516,30 @@
           "missing_since"
         ],
         "title": "HADeviceRef",
-        "description": "An HA device as assigned to a spot. `problem` is set when it needs attention."
+        "description": "An HA device as assigned to a spot or area. `problem` is set when it needs attention."
       },
       "HAIssue": {
         "properties": {
           "spot_id": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Spot Id"
           },
           "spot_name": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Spot Name"
           },
           "area_id": {
@@ -6403,7 +6554,8 @@
             "type": "string",
             "enum": [
               "irrigation_zone",
-              "plant_monitor"
+              "plant_monitor",
+              "humidity_monitor"
             ],
             "title": "Role"
           },
@@ -6455,7 +6607,8 @@
           "problem",
           "missing_since"
         ],
-        "title": "HAIssue"
+        "title": "HAIssue",
+        "description": "A device needing attention. Area-level devices (humidity monitors) have no spot."
       },
       "HAStatus": {
         "properties": {
@@ -6502,6 +6655,10 @@
             "type": "string",
             "title": "Monitor Label"
           },
+          "humidity_label": {
+            "type": "string",
+            "title": "Humidity Label"
+          },
           "notify_in_ha": {
             "type": "boolean",
             "title": "Notify In Ha"
@@ -6546,6 +6703,7 @@
           "token_set",
           "irrigation_label",
           "monitor_label",
+          "humidity_label",
           "notify_in_ha",
           "sync_interval_seconds",
           "last_sync_at",
@@ -7690,6 +7848,115 @@
         },
         "type": "object",
         "title": "MediaUpdate"
+      },
+      "MetricRange": {
+        "properties": {
+          "metric": {
+            "type": "string",
+            "enum": [
+              "temperature",
+              "soil_moisture",
+              "soil_ec",
+              "air_humidity"
+            ],
+            "title": "Metric"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min",
+            "description": "Tolerable lower bound: the highest minimum of the plants here"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max",
+            "description": "Tolerable upper bound: the lowest maximum of the plants here"
+          },
+          "conflict": {
+            "type": "boolean",
+            "title": "Conflict",
+            "description": "True when the plants' ranges don't overlap, so no value suits them all"
+          },
+          "min_limited_by": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Min Limited By",
+            "description": "Plant ids whose minimum sets the lower bound"
+          },
+          "max_limited_by": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Max Limited By",
+            "description": "Plant ids whose maximum sets the upper bound"
+          },
+          "plants": {
+            "items": {
+              "$ref": "#/components/schemas/PlantRange"
+            },
+            "type": "array",
+            "title": "Plants",
+            "description": "Every plant here, including those with no range for this metric"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "plant_monitor",
+              "humidity_monitor"
+            ],
+            "title": "Source",
+            "description": "Which device measures this: the spot's plant monitor or area's humidity monitor"
+          },
+          "sensor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HADeviceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "metric",
+          "label",
+          "unit",
+          "min",
+          "max",
+          "conflict",
+          "min_limited_by",
+          "max_limited_by",
+          "plants",
+          "source",
+          "sensor"
+        ],
+        "title": "MetricRange"
       },
       "MoveRequest": {
         "properties": {
@@ -8852,6 +9119,48 @@
           "end_reasons"
         ],
         "title": "PlantInsights"
+      },
+      "PlantRange": {
+        "properties": {
+          "plant_id": {
+            "type": "integer",
+            "title": "Plant Id"
+          },
+          "plant_name": {
+            "type": "string",
+            "title": "Plant Name"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plant_id",
+          "plant_name",
+          "min",
+          "max"
+        ],
+        "title": "PlantRange"
       },
       "PlantRead": {
         "properties": {
@@ -10653,6 +10962,17 @@
               }
             ]
           },
+          "humidity_monitor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HADeviceRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The area's humidity monitor, inherited by the spot"
+          },
           "positions": {
             "items": {
               "$ref": "#/components/schemas/PositionNode"
@@ -10694,10 +11014,38 @@
           "plant_monitor_device_id",
           "irrigation_zone",
           "plant_monitor",
+          "humidity_monitor",
           "positions",
           "unpositioned_occupants"
         ],
         "title": "SpotNode"
+      },
+      "SpotRanges": {
+        "properties": {
+          "spot_id": {
+            "type": "integer",
+            "title": "Spot Id"
+          },
+          "plant_count": {
+            "type": "integer",
+            "title": "Plant Count",
+            "description": "Distinct plants (species/cultivars) currently in the spot"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/MetricRange"
+            },
+            "type": "array",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "spot_id",
+          "plant_count",
+          "metrics"
+        ],
+        "title": "SpotRanges"
       },
       "SpotRead": {
         "properties": {
@@ -10907,6 +11255,17 @@
                 "type": "null"
               }
             ]
+          },
+          "humidity_monitor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HADeviceRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The area's humidity monitor, inherited by the spot"
           }
         },
         "type": "object",
@@ -10934,7 +11293,8 @@
           "irrigation_zone_device_id",
           "plant_monitor_device_id",
           "irrigation_zone",
-          "plant_monitor"
+          "plant_monitor",
+          "humidity_monitor"
         ],
         "title": "SpotRead"
       },
