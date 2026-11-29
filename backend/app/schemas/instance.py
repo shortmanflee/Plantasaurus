@@ -144,6 +144,17 @@ class EventCreate(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
+class SpotEventCreate(BaseModel):
+    event_type: EventType = Field(description="A care or observation event type, e.g. watered or fed")
+    occurred_at: datetime | None = Field(default=None, description="Defaults to now")
+    notes: str | None = None
+    data: dict[str, Any] = Field(default_factory=dict)
+    instance_ids: list[int] | None = Field(
+        default=None,
+        description="Only log for these instances. Each must be an active instance in the spot. Omit for all of them.",
+    )
+
+
 class EventUpdate(BaseModel):
     occurred_at: datetime | None = None
     notes: str | None = None

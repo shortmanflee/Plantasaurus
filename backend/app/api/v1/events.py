@@ -19,6 +19,16 @@ _ACTION_HINT = (
 )
 
 
+def check_care_event(event_type: EventType, occurred_at: datetime | None) -> datetime:
+    """Refuse lifecycle event types and future times; returns when the event happened (UTC)."""
+    if event_type in SYSTEM_EVENT_TYPES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _ACTION_HINT.format(t=event_type.value))
+    when = as_utc(occurred_at) if occurred_at else utcnow()
+    if when > utcnow():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "occurred_at cannot be in the future")
+    return when
+
+
 @router.get("", response_model=Page[EventRead])
 def list_events(
     db: DB,
@@ -50,12 +60,8 @@ def list_events(
     summary="Log a care/growth/note event (watered, fed, pruned, pest_disease, treated, flowered, fruited, harvested, photo, note)",
 )
 def create_event(payload: EventCreate, db: DB, user: CurrentUser) -> InstanceEvent:
-    if payload.event_type in SYSTEM_EVENT_TYPES:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _ACTION_HINT.format(t=payload.event_type.value))
+    when = check_care_event(payload.event_type, payload.occurred_at)
     get_or_404(db, PlantInstance, payload.instance_id, "Instance")
-    when = as_utc(payload.occurred_at) if payload.occurred_at else utcnow()
-    if when > utcnow():
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "occurred_at cannot be in the future")
     event = InstanceEvent(
         instance_id=payload.instance_id,
         event_type=payload.event_type.value,

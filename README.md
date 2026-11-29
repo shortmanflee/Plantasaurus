@@ -53,6 +53,15 @@ Plantasaurus re-checks HA every 15 minutes, and whenever you open a device picke
 
 Each spot's page shows the **tolerable conditions** for the plants living there: the temperature, soil moisture, soil EC and air humidity ranges that suit every one of them. Plantasaurus takes each plant's Open Plantbook care range and keeps the part where they all overlap: from the highest minimum to the lowest maximum. It shows which plants set each limit, and warns when the ranges don't overlap at all. Next to each range it shows the device that measures it: the spot's plant monitor for temperature, soil moisture and EC, and the area's humidity monitor for air humidity.
 
+#### Home Assistant integration
+
+The `plantasaurus` custom integration for Home Assistant (a separate project) polls Plantasaurus with an API token and creates devices for the server, your plants and each spot. Two endpoints serve it:
+
+- `GET /api/v1/homeassistant/snapshot` returns everything it shows in one call: every area, every spot (with its occupants, linked devices and tolerable ranges), every plant (with its care ranges, how many you have and where), and the current device issues. Archived spots are left out unless you add `include_archived=true`. `api_version` changes only when the payload changes in a breaking way.
+- `POST /api/v1/spots/{id}/events` logs one care event (for example `watered`) for every active plant in a spot, such as from a "Log watered" button or when an irrigation zone finishes. A spot with no plants returns an empty list, so automations don't fail.
+
+The snapshot includes a **server id** that stays the same for the life of the server. The integration uses it so the same server can't be added twice, and to build its device and entity ids. It is generated into `DATA_DIR/.server_id` on first start. It is not part of backups, and a restore doesn't change it. To move a server to a new data directory without HA seeing a new server, copy that file or set `PLANTASAURUS_SERVER_ID`.
+
 ### Configuration
 
 All settings are environment variables with the `PLANTASAURUS_` prefix:
@@ -61,6 +70,7 @@ All settings are environment variables with the `PLANTASAURUS_` prefix:
 | --- | --- | --- |
 | `DATA_DIR` | `/data` (container) / `./data` | Database and media location |
 | `SECRET_KEY` | generated into `DATA_DIR/.secret_key` | Signs session cookies |
+| `SERVER_ID` | generated into `DATA_DIR/.server_id` | Stable id the Home Assistant integration identifies this server by |
 | `OPB_CLIENT_ID`, `OPB_CLIENT_SECRET` | unset | Open Plantbook credentials (credentials saved in the UI take precedence) |
 | `COOKIE_SECURE` | `false` | Set to `true` when served over HTTPS |
 | `SESSION_MAX_AGE_DAYS` | `30` | Login session length |
@@ -114,6 +124,7 @@ POST /api/v1/instances/{id}/revive
 POST /api/v1/instances/{id}/propagate       # creates a child instance
 GET  /api/v1/instances/{id}/timeline
 GET  /api/v1/locations/tree
+POST /api/v1/spots/{id}/events              # log a care event for every active plant in a spot
 GET  /api/v1/plants/{id}/insights
 GET  /api/v1/spots/{id}/insights
 GET  /api/v1/insights/summary
@@ -125,8 +136,9 @@ GET  /api/v1/openplantbook/search?q=…
 GET  /api/v1/homeassistant/status
 PUT  /api/v1/homeassistant/config           # admin; tested before saving
 POST /api/v1/homeassistant/sync
-GET  /api/v1/homeassistant/devices?role=irrigation_zone|plant_monitor
-GET  /api/v1/homeassistant/issues            # spots whose assigned device is gone
+GET  /api/v1/homeassistant/devices?role=irrigation_zone|plant_monitor|humidity_monitor
+GET  /api/v1/homeassistant/issues            # spots and areas whose assigned device is gone
+GET  /api/v1/homeassistant/snapshot          # everything the HA integration shows, in one call
 GET  /api/v1/mcp/status
 PUT  /api/v1/mcp/config                     # admin; turn the MCP server on/off
 POST /api/v1/plants/import-opb
@@ -140,7 +152,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8000/api/v1/instances?st
 
 ## MCP server
 
-Plantasaurus includes an [MCP](https://modelcontextprotocol.io) server (built with [FastMCP](https://gofastmcp.com)), so AI assistants can read and change your plant data. It has tools for every resource above (list, get, create, update, delete), the instance actions, timelines, insights, Open Plantbook import, photos (upload, and view so the assistant can see the image), backups (create, list, restore, delete; admins only), and Home Assistant device status. The tools call the REST API, so the same validation and permissions apply: lifecycle events can't be deleted, and admin-only actions need an admin's token.
+Plantasaurus includes an [MCP](https://modelcontextprotocol.io) server (built with [FastMCP](https://gofastmcp.com)), so AI assistants can read and change your plant data. It has tools for every resource above (list, get, create, update, delete), the instance actions, timelines, insights, Open Plantbook import, photos (upload, and view so the assistant can see the image), backups (create, list, restore, delete; admins only), logging a care event for a whole spot, and Home Assistant device status and snapshot. The tools call the REST API, so the same validation and permissions apply: lifecycle events can't be deleted, and admin-only actions need an admin's token.
 
 Create a token under **Settings → API tokens** first. Then connect in one of two ways.
 

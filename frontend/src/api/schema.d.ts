@@ -496,6 +496,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spots/{spot_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log one care/observation event for every active plant in a spot (e.g. watered after irrigation)
+         * @description Creates one event per active instance currently in the spot, in a single transaction, and returns them. A spot with no active plants returns an empty list. Lifecycle event types are refused, as on POST /events.
+         */
+        post: operations["log_spot_event_api_v1_spots__spot_id__events_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/positions": {
         parameters: {
             query?: never;
@@ -1016,6 +1036,26 @@ export interface paths {
         };
         /** Spots and areas whose assigned HA device has gone or lost its label */
         get: operations["list_issues_api_v1_homeassistant_issues_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homeassistant/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything the Home Assistant integration shows, in one call
+         * @description The server's stable id and version, every area, every spot with its occupants and tolerable ranges, every plant with its care ranges and active instance count, and the current device issues. Archived spots are left out unless include_archived=true.
+         */
+        get: operations["get_snapshot_api_v1_homeassistant_snapshot_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1806,6 +1846,35 @@ export interface components {
             /** Missing Since */
             missing_since: string | null;
         };
+        /** HASnapshot */
+        HASnapshot: {
+            /**
+             * Api Version
+             * @default 1
+             * @constant
+             */
+            api_version: 1;
+            server: components["schemas"]["SnapshotServer"];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Areas */
+            areas: components["schemas"]["AreaRead"][];
+            /**
+             * Spots
+             * @description Ordered by area, then spot sort order and name
+             */
+            spots: components["schemas"]["SnapshotSpot"][];
+            /**
+             * Plants
+             * @description Every plant, including ones with no active instances
+             */
+            plants: components["schemas"]["SnapshotPlant"][];
+            /** Issues */
+            issues: components["schemas"]["HAIssue"][];
+        };
         /** HAStatus */
         HAStatus: {
             /** Configured */
@@ -2136,6 +2205,49 @@ export interface components {
             /** Event Id */
             event_id?: number | null;
         };
+        /** MetricBounds */
+        MetricBounds: {
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "temperature" | "soil_moisture" | "soil_ec" | "air_humidity";
+            /** Label */
+            label: string;
+            /** Unit */
+            unit: string;
+            /**
+             * Min
+             * @description Tolerable lower bound: the highest minimum of the plants here
+             */
+            min: number | null;
+            /**
+             * Max
+             * @description Tolerable upper bound: the lowest maximum of the plants here
+             */
+            max: number | null;
+            /**
+             * Conflict
+             * @description True when the plants' ranges don't overlap, so no value suits them all
+             */
+            conflict: boolean;
+            /**
+             * Min Limited By
+             * @description Plant ids whose minimum sets the lower bound
+             */
+            min_limited_by: number[];
+            /**
+             * Max Limited By
+             * @description Plant ids whose maximum sets the upper bound
+             */
+            max_limited_by: number[];
+            /**
+             * Source
+             * @description Which device measures this: the spot's plant monitor or area's humidity monitor
+             * @enum {string}
+             */
+            source: "plant_monitor" | "humidity_monitor";
+        };
         /** MetricRange */
         MetricRange: {
             /**
@@ -2173,16 +2285,16 @@ export interface components {
              */
             max_limited_by: number[];
             /**
-             * Plants
-             * @description Every plant here, including those with no range for this metric
-             */
-            plants: components["schemas"]["PlantRange"][];
-            /**
              * Source
              * @description Which device measures this: the spot's plant monitor or area's humidity monitor
              * @enum {string}
              */
             source: "plant_monitor" | "humidity_monitor";
+            /**
+             * Plants
+             * @description Every plant here, including those with no range for this metric
+             */
+            plants: components["schemas"]["PlantRange"][];
             sensor: components["schemas"]["HADeviceRef"] | null;
         };
         /** MoveRequest */
@@ -2311,8 +2423,15 @@ export interface components {
             plant_name: string;
             /** Nickname */
             nickname: string | null;
+            /**
+             * Quantity
+             * @description How many identical plants this instance stands for
+             */
+            quantity: number;
             /** Position Id */
             position_id: number | null;
+            /** Position Label */
+            position_label: string | null;
         };
         /** Page[AssessmentRead] */
         Page_AssessmentRead_: {
@@ -2498,6 +2617,18 @@ export interface components {
             min: number | null;
             /** Max */
             max: number | null;
+        };
+        /**
+         * PlantRanges
+         * @description A plant's own care ranges. Keys match the metric names used in spot ranges, plus light.
+         */
+        PlantRanges: {
+            temperature: components["schemas"]["RangeBounds"];
+            soil_moisture: components["schemas"]["RangeBounds"];
+            soil_ec: components["schemas"]["RangeBounds"];
+            air_humidity: components["schemas"]["RangeBounds"];
+            light_lux: components["schemas"]["RangeBounds"];
+            light_mmol: components["schemas"]["RangeBounds"];
         };
         /** PlantRead */
         PlantRead: {
@@ -2722,6 +2853,13 @@ export interface components {
              */
             quantity?: number;
         };
+        /** RangeBounds */
+        RangeBounds: {
+            /** Min */
+            min: number | null;
+            /** Max */
+            max: number | null;
+        };
         /** RatingSummary */
         RatingSummary: {
             /**
@@ -2834,6 +2972,128 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** SnapshotPlant */
+        SnapshotPlant: {
+            /** Id */
+            id: number;
+            /** Common Name */
+            common_name: string;
+            /** Scientific Name */
+            scientific_name: string | null;
+            /** Cultivar */
+            cultivar: string | null;
+            /** Category */
+            category: string | null;
+            /** Openplantbook Pid */
+            openplantbook_pid: string | null;
+            /** Image Media Id */
+            image_media_id: number | null;
+            /** Sun Preference */
+            sun_preference: string | null;
+            /** Water Needs */
+            water_needs: string | null;
+            ranges: components["schemas"]["PlantRanges"];
+            /**
+             * Active Instance Count
+             * @description Sum of quantity across active instances
+             */
+            active_instance_count: number;
+            /**
+             * Active Instance Rows
+             * @description Number of active instances
+             */
+            active_instance_rows: number;
+            /**
+             * Spot Ids
+             * @description Spots where the plant currently has active instances
+             */
+            spot_ids: number[];
+        };
+        /** SnapshotServer */
+        SnapshotServer: {
+            /**
+             * Id
+             * @description Stable for the life of the server; survives restarts and restores
+             */
+            id: string;
+            /** Version */
+            version: string;
+        };
+        /** SnapshotSpot */
+        SnapshotSpot: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Spot Type
+             * @description e.g. windowsill, shelf, flowerbed, raised_bed, border, pot, hanging_basket, lawn
+             */
+            spot_type: string | null;
+            aspect: components["schemas"]["Aspect"] | null;
+            sun_exposure: components["schemas"]["SunExposure"] | null;
+            /** Near Window */
+            near_window: boolean | null;
+            /** Near Heat Source */
+            near_heat_source: boolean | null;
+            /** Near Draught */
+            near_draught: boolean | null;
+            humidity_level: components["schemas"]["Level"] | null;
+            /** Is Container */
+            is_container: boolean | null;
+            /** Container Size */
+            container_size: string | null;
+            /** Soil Type */
+            soil_type: string | null;
+            /** Id */
+            id: number;
+            /** Area Id */
+            area_id: number;
+            /** Name */
+            name: string;
+            /** Notes */
+            notes: string | null;
+            /** Image Media Id */
+            image_media_id: number | null;
+            /** Sort Order */
+            sort_order: number;
+            /** Archived */
+            archived: boolean;
+            /** Attributes */
+            attributes: {
+                [key: string]: unknown;
+            };
+            /** Irrigation Zone Device Id */
+            irrigation_zone_device_id: string | null;
+            /** Plant Monitor Device Id */
+            plant_monitor_device_id: string | null;
+            irrigation_zone: components["schemas"]["HADeviceRef"] | null;
+            plant_monitor: components["schemas"]["HADeviceRef"] | null;
+            /** @description The area's humidity monitor, inherited by the spot */
+            humidity_monitor: components["schemas"]["HADeviceRef"] | null;
+            /**
+             * Occupants
+             * @description Active instances here, by plant name then instance id
+             */
+            occupants: components["schemas"]["OccupantSummary"][];
+            ranges: components["schemas"]["SnapshotSpotRanges"];
+        };
+        /** SnapshotSpotRanges */
+        SnapshotSpotRanges: {
+            /**
+             * Plant Count
+             * @description Distinct plants (species/cultivars) currently in the spot
+             */
+            plant_count: number;
+            /** Metrics */
+            metrics: components["schemas"]["MetricBounds"][];
+        };
         /** SpotCreate */
         SpotCreate: {
             /**
@@ -2894,6 +3154,27 @@ export interface components {
              * @default 0
              */
             position_count?: number;
+        };
+        /** SpotEventCreate */
+        SpotEventCreate: {
+            /** @description A care or observation event type, e.g. watered or fed */
+            event_type: components["schemas"]["EventType"];
+            /**
+             * Occurred At
+             * @description Defaults to now
+             */
+            occurred_at?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Data */
+            data?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Instance Ids
+             * @description Only log for these instances. Each must be an active instance in the spot. Omit for all of them.
+             */
+            instance_ids?: number[] | null;
         };
         /** SpotHistoryEntry */
         SpotHistoryEntry: {
@@ -4483,6 +4764,41 @@ export interface operations {
             };
         };
     };
+    log_spot_event_api_v1_spots__spot_id__events_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spot_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpotEventCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_positions_api_v1_positions_get: {
         parameters: {
             query?: {
@@ -5998,6 +6314,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HAIssue"][];
+                };
+            };
+        };
+    };
+    get_snapshot_api_v1_homeassistant_snapshot_get: {
+        parameters: {
+            query?: {
+                include_archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HASnapshot"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

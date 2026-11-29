@@ -435,6 +435,28 @@ def build_server(backend: Backend, *, auth: AuthProvider | None = None) -> FastM
         }
         return await api.post("/events", body)
 
+    @mcp.tool(annotations=CREATE, tags={"events", "locations"})
+    async def log_spot_event(
+        spot_id: int,
+        event_type: CareEventType,
+        occurred_at: Annotated[datetime | None, Field(description="Defaults to now")] = None,
+        notes: str | None = None,
+        data: Annotated[dict[str, Any] | None, Field(description="Free-form details, e.g. {'fertiliser': 'tomato feed'}")] = None,
+        instance_ids: Annotated[
+            list[int] | None, Field(description="Only these instances (each must be active in the spot). Omit for all.")
+        ] = None,
+    ) -> list[dict]:
+        """Log the same care or observation event (e.g. watered) for every plant currently in a spot, in one go.
+        Returns the events created, one per instance; an empty list if the spot has no plants."""
+        body = {
+            "event_type": event_type,
+            "occurred_at": occurred_at.isoformat() if occurred_at else None,
+            "notes": notes,
+            "data": data or {},
+            "instance_ids": instance_ids,
+        }
+        return await api.post(f"/spots/{spot_id}/events", body)
+
     @mcp.tool(annotations=UPDATE, tags={"events"})
     async def update_event(event_id: int, changes: EventUpdate) -> dict:
         """Edit an event. Lifecycle and assessment events only allow notes to change."""
@@ -678,6 +700,13 @@ def build_server(backend: Backend, *, auth: AuthProvider | None = None) -> FastM
     async def list_homeassistant_issues() -> list[dict]:
         """Spots and areas whose assigned HA device has been deleted or lost its label."""
         return await api.get("/homeassistant/issues")
+
+    @mcp.tool(annotations=READ, tags={"homeassistant"})
+    async def get_homeassistant_snapshot(include_archived: bool = False) -> dict:
+        """Everything the Home Assistant integration shows, in one call: the server's stable id and version,
+        areas, spots (with occupants, linked devices and tolerable ranges), every plant (with its care ranges,
+        active count and spots) and current device issues."""
+        return await api.get("/homeassistant/snapshot", include_archived=include_archived)
 
     @mcp.tool(annotations={**UPDATE, "openWorldHint": True}, tags={"homeassistant"})
     async def sync_homeassistant() -> dict:

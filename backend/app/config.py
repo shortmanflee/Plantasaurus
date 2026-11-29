@@ -9,6 +9,8 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("./data")
     secret_key: str = ""
+    # Stable id for this server, used by the Home Assistant integration. Defaults to DATA_DIR/.server_id.
+    server_id: str = ""
     database_url: str | None = None
     static_dir: Path | None = None  # built SPA; defaults to ../frontend/dist if present
 
@@ -63,3 +65,22 @@ def resolve_secret_key(settings: Settings) -> str:
         path.write_text(secrets.token_urlsafe(48))
         path.chmod(0o600)
     return path.read_text().strip()
+
+
+def resolve_server_id(settings: Settings) -> str:
+    """A stable id for this server: the configured one, or one persisted in the data dir.
+
+    The file lives outside the database and media dir, so backups don't carry it and a restore
+    leaves it alone.
+    """
+    if settings.server_id.strip():
+        return settings.server_id.strip()
+    import uuid
+
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    path = settings.data_dir / ".server_id"
+    server_id = path.read_text().strip() if path.exists() else ""
+    if not server_id:
+        server_id = uuid.uuid4().hex
+        path.write_text(server_id)
+    return server_id

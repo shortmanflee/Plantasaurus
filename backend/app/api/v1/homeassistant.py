@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
 
 from app.auth.deps import DB, AdminUser, CurrentUser
@@ -6,6 +6,7 @@ from app.config import get_settings
 from app.models import HADevice
 from app.models.homeassistant import ROLE_FLAGS, DeviceRole
 from app.schemas.homeassistant import HAConfigUpdate, HADeviceRead, HAIssue, HAStatus
+from app.schemas.snapshot import HASnapshot
 from app.services import homeassistant as ha
 
 router = APIRouter(prefix="/homeassistant", tags=["home assistant"])
@@ -100,3 +101,17 @@ def list_devices(db: DB, _: CurrentUser, role: DeviceRole, refresh: bool = True)
 @router.get("/issues", response_model=list[HAIssue], summary="Spots and areas whose assigned HA device has gone or lost its label")
 def list_issues(db: DB, _: CurrentUser) -> list[dict]:
     return ha.list_issues(db)
+
+
+@router.get(
+    "/snapshot",
+    response_model=HASnapshot,
+    summary="Everything the Home Assistant integration shows, in one call",
+    description=(
+        "The server's stable id and version, every area, every spot with its occupants and tolerable ranges, "
+        "every plant with its care ranges and active instance count, and the current device issues. "
+        "Archived spots are left out unless include_archived=true."
+    ),
+)
+def get_snapshot(request: Request, db: DB, _: CurrentUser, include_archived: bool = False) -> HASnapshot:
+    return ha.build_snapshot(db, include_archived=include_archived, server_id=request.app.state.server_id)
