@@ -26,6 +26,7 @@ from app.services.crud import apply_update, commit, ensure_exists, get_or_404
 from app.services.custom_fields import validate_attributes
 from app.services.homeassistant import validate_assignment
 from app.services.insights import SpotInsights, spot_insights
+from app.services.ranges import SpotRanges, spot_ranges
 
 router = APIRouter(tags=["locations"])
 
@@ -64,10 +65,12 @@ def list_areas(db: DB, _: CurrentUser, environment: Environment | None = None) -
 @router.post("/areas", response_model=AreaRead, status_code=201)
 def create_area(payload: AreaCreate, db: DB, _: CurrentUser) -> Area:
     ensure_exists(db, Media, payload.image_media_id, "Media")
+    validate_assignment(db, None, "humidity_monitor", payload.humidity_monitor_device_id)
     area = Area(**payload.model_dump(mode="json", exclude={"attributes"}))
     area.attributes = validate_attributes(db, "area", payload.attributes)
     db.add(area)
     commit(db, f"An area named '{payload.name}' already exists")
+    db.refresh(area, ["humidity_monitor_device"])
     return area
 
 
@@ -80,6 +83,8 @@ def get_area(area_id: int, db: DB, _: CurrentUser) -> Area:
 def update_area(area_id: int, payload: AreaUpdate, db: DB, _: CurrentUser) -> Area:
     area = get_or_404(db, Area, area_id)
     ensure_exists(db, Media, payload.image_media_id, "Media")
+    if "humidity_monitor_device_id" in payload.model_fields_set:
+        validate_assignment(db, area, "humidity_monitor", payload.humidity_monitor_device_id)
     for key, value in payload.model_dump(mode="json", exclude_unset=True, exclude={"attributes"}).items():
         if value is None and key in ("name", "environment", "sort_order"):
             continue
@@ -87,6 +92,7 @@ def update_area(area_id: int, payload: AreaUpdate, db: DB, _: CurrentUser) -> Ar
     if payload.attributes is not None:
         area.attributes = validate_attributes(db, "area", payload.attributes, area.attributes)
     commit(db, "An area with that name already exists")
+    db.refresh(area, ["humidity_monitor_device"])
     return area
 
 
@@ -206,6 +212,19 @@ def spot_positions(spot_id: int, db: DB, _: CurrentUser) -> list[Position]:
 @router.get("/spots/{spot_id}/insights", response_model=SpotInsights, tags=["insights"])
 def get_spot_insights(spot_id: int, db: DB, _: CurrentUser) -> SpotInsights:
     return spot_insights(db, get_or_404(db, Spot, spot_id))
+
+
+@router.get(
+    "/spots/{spot_id}/ranges",
+    response_model=SpotRanges,
+    summary="Tolerable temperature, soil moisture, soil EC and air humidity for the plants currently in a spot",
+    description=(
+        "Overlaps the Open Plantbook care ranges of every plant now in the spot. Temperature, soil moisture and "
+        "soil EC are measured by the spot's plant monitor; air humidity by the area's humidity monitor."
+    ),
+)
+def get_spot_ranges(spot_id: int, db: DB, _: CurrentUser) -> SpotRanges:
+    return spot_ranges(db, get_or_404(db, Spot, spot_id))
 
 
 # ---- Positions -------------------------------------------------------------

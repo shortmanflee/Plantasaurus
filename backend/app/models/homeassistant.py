@@ -6,7 +6,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base, TimestampMixin, UTCDateTime
 
-DeviceRole = Literal["irrigation_zone", "plant_monitor"]
+DeviceRole = Literal["irrigation_zone", "plant_monitor", "humidity_monitor"]
+# Which device flag on HADevice backs each role.
+ROLE_FLAGS: dict[str, str] = {
+    "irrigation_zone": "is_irrigation_zone",
+    "plant_monitor": "is_plant_monitor",
+    "humidity_monitor": "is_humidity_monitor",
+}
 DeviceProblem = Literal["deleted", "label_removed"]
 
 
@@ -20,6 +26,7 @@ class HAConfig(TimestampMixin, Base):
     token: Mapped[str | None] = mapped_column(Text)
     irrigation_label: Mapped[str] = mapped_column(String(128), default="Irrigation Zone")
     monitor_label: Mapped[str] = mapped_column(String(128), default="plant")
+    humidity_label: Mapped[str] = mapped_column(String(128), default="humidity")
     notify_in_ha: Mapped[bool] = mapped_column(Boolean, default=True)
     last_sync_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     last_sync_error: Mapped[str | None] = mapped_column(Text)
@@ -28,7 +35,7 @@ class HAConfig(TimestampMixin, Base):
 
 
 class HADevice(TimestampMixin, Base):
-    """Cached snapshot of a Home Assistant device that is labelled for us, or assigned to a spot.
+    """Cached snapshot of a Home Assistant device that is labelled for us, or assigned to a spot/area.
 
     Rows for assigned devices are kept after they vanish from HA so the UI can still show
     their last-known name alongside the warning.
@@ -45,11 +52,12 @@ class HADevice(TimestampMixin, Base):
     exists_in_ha: Mapped[bool] = mapped_column(Boolean, default=True)
     is_irrigation_zone: Mapped[bool] = mapped_column(Boolean, default=False)
     is_plant_monitor: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_humidity_monitor: Mapped[bool] = mapped_column(Boolean, default=False)
     last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     missing_since: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
     def has_role(self, role: DeviceRole) -> bool:
-        return self.is_irrigation_zone if role == "irrigation_zone" else self.is_plant_monitor
+        return bool(getattr(self, ROLE_FLAGS[role]))
 
 
 def device_problem(device: HADevice | None, role: DeviceRole) -> DeviceProblem | None:

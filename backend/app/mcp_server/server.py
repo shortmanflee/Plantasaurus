@@ -267,6 +267,13 @@ def build_server(backend: Backend, *, auth: AuthProvider | None = None) -> FastM
         """What has grown in a spot and how well it did."""
         return await api.get(f"/spots/{spot_id}/insights")
 
+    @mcp.tool(annotations=READ, tags={"locations", "homeassistant"})
+    async def get_spot_ranges(spot_id: int) -> dict:
+        """Tolerable temperature, soil moisture, soil EC and air humidity for the plants now in a spot: the
+        overlap of their care ranges (`conflict` means they don't overlap), with the plants that set each bound
+        and the Home Assistant device that measures it (plant monitor, or the area's humidity monitor)."""
+        return await api.get(f"/spots/{spot_id}/ranges")
+
     @mcp.tool(annotations=READ, tags={"locations"})
     async def list_positions(spot_id: int | None = None) -> list[dict]:
         """List positions, optionally within one spot."""
@@ -660,15 +667,16 @@ def build_server(backend: Backend, *, auth: AuthProvider | None = None) -> FastM
 
     @mcp.tool(annotations={**READ, "openWorldHint": True}, tags={"homeassistant"})
     async def list_homeassistant_devices(
-        role: Literal["irrigation_zone", "plant_monitor"], refresh: bool = True
+        role: Literal["irrigation_zone", "plant_monitor", "humidity_monitor"], refresh: bool = True
     ) -> list[dict]:
-        """HA devices labelled as irrigation zones or plant monitors, with the spots they are assigned to.
-        Assign one to a spot with update_spot (irrigation_zone_device_id / plant_monitor_device_id)."""
+        """HA devices labelled as irrigation zones, plant monitors or humidity monitors, with where they are assigned.
+        Assign zones/monitors to a spot with update_spot (irrigation_zone_device_id / plant_monitor_device_id),
+        and humidity monitors to an area with update_area (humidity_monitor_device_id); its spots inherit it."""
         return await api.get("/homeassistant/devices", role=role, refresh=refresh)
 
     @mcp.tool(annotations=READ, tags={"homeassistant"})
     async def list_homeassistant_issues() -> list[dict]:
-        """Spots whose assigned HA device has been deleted or lost its label."""
+        """Spots and areas whose assigned HA device has been deleted or lost its label."""
         return await api.get("/homeassistant/issues")
 
     @mcp.tool(annotations={**UPDATE, "openWorldHint": True}, tags={"homeassistant"})

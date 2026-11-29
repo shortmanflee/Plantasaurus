@@ -41,13 +41,17 @@ Without credentials you can still add plants manually.
 
 ### Home Assistant devices
 
-Spots can be linked to one **irrigation zone** and one **plant monitor** from Home Assistant. Plantasaurus finds them by device label:
+Spots can be linked to one **irrigation zone** and one **plant monitor** from Home Assistant, and areas to one **humidity monitor**. Every spot in an area shares the area's humidity monitor. Plantasaurus finds these devices by label:
 
-1. In Home Assistant, add the label `Irrigation Zone` to each irrigation zone device and `plant` to each plant monitor device. You can change these names in Plantasaurus.
+1. In Home Assistant, add the label `Irrigation Zone` to each irrigation zone device, `plant` to each plant monitor device and `humidity` to each humidity sensor. You can change these names in Plantasaurus.
 2. In Plantasaurus, go to **Settings → Integrations → Home Assistant**. Enter your HA URL and a long-lived access token (HA profile → Security). The token must belong to an administrator, because devices are read through HA's template API.
-3. Edit a spot and pick its devices. The irrigation zone picker appears for non-indoor spots. A zone can water several spots, but each plant monitor can only belong to one spot.
+3. Edit a spot and pick its devices. The irrigation zone picker appears for non-indoor spots. A zone can water several spots, but each plant monitor can only belong to one spot. Edit an area to pick its humidity monitor. One sensor can cover several areas.
 
-Plantasaurus re-checks HA every 15 minutes, and whenever you open a device picker or click **Check devices now**. If an assigned device has been deleted from HA, or has lost its label, the spot is flagged. The flag shows on the dashboard, on the Locations page (with a count in the menu) and on the spot itself, and Plantasaurus raises a Home Assistant notification too (you can turn this off). If HA can't be reached, nothing is flagged; the error is shown in Settings instead.
+Plantasaurus re-checks HA every 15 minutes, and whenever you open a device picker or click **Check devices now**. If an assigned device has been deleted from HA, or has lost its label, the spot or area is flagged. The flag shows on the dashboard, on the Locations page (with a count in the menu) and on the spot itself, and Plantasaurus raises a Home Assistant notification too (you can turn this off). If HA can't be reached, nothing is flagged; the error is shown in Settings instead.
+
+#### Tolerable conditions
+
+Each spot's page shows the **tolerable conditions** for the plants living there: the temperature, soil moisture, soil EC and air humidity ranges that suit every one of them. Plantasaurus takes each plant's Open Plantbook care range and keeps the part where they all overlap: from the highest minimum to the lowest maximum. It shows which plants set each limit, and warns when the ranges don't overlap at all. Next to each range it shows the device that measures it: the spot's plant monitor for temperature, soil moisture and EC, and the area's humidity monitor for air humidity.
 
 ### Configuration
 

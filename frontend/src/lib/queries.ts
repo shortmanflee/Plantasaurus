@@ -51,7 +51,7 @@ export const useHAIssues =(enabled = true) =>
     staleTime: 60_000,
   });
 
-export type HARole = "irrigation_zone" | "plant_monitor";
+export type HARole = "irrigation_zone" | "plant_monitor" | "humidity_monitor";
 
 /** Labelled HA devices for a role. Fetching re-syncs with HA so newly added devices appear. */
 export const useHADevices = (role: HARole, enabled = true) =>

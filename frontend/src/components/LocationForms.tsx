@@ -17,12 +17,21 @@ export function AreaForm({ area, onDone }: { area?: S["AreaRead"]; onDone: () =>
       description: area?.description ?? "",
       sort_order: area?.sort_order ?? 0,
       attributes: (area?.attributes ?? {}) as Record<string, unknown>,
+      humidity_monitor_device_id: area?.humidity_monitor_device_id ?? null,
     },
     validate: { name: (v: string) => (v.trim() ? null : "Required") },
   });
+  const { data: ha } = useHAStatus();
   const save = useApiMutation(
     (v: typeof form.values) => {
-      const body = { ...v, description: v.description || null, environment: v.environment as S["AreaCreate"]["environment"] };
+      const { humidity_monitor_device_id, ...rest } = v;
+      const body = {
+        ...rest,
+        description: v.description || null,
+        environment: v.environment as S["AreaCreate"]["environment"],
+        // Only send the device when it can be chosen, so saving without HA doesn't clear it.
+        ...(ha?.configured || area?.humidity_monitor_device_id ? { humidity_monitor_device_id } : {}),
+      };
       return area
         ? unwrap(api.PATCH("/api/v1/areas/{area_id}", { params: { path: { area_id: area.id } }, body }))
         : unwrap(api.POST("/api/v1/areas", { body }));
@@ -36,6 +45,15 @@ export function AreaForm({ area, onDone }: { area?: S["AreaRead"]; onDone: () =>
         <Select label="Environment" data={options(ENVIRONMENTS)} allowDeselect={false} {...form.getInputProps("environment")} />
         <Textarea label="Description" autosize {...form.getInputProps("description")} />
         <NumberInput label="Sort order" {...form.getInputProps("sort_order")} />
+        {ha?.configured && (
+          <DevicePicker
+            role="humidity_monitor"
+            value={form.values.humidity_monitor_device_id}
+            onChange={(v) => form.setFieldValue("humidity_monitor_device_id", v)}
+            current={area?.humidity_monitor}
+            description="Every spot in this area uses it for air humidity"
+          />
+        )}
         <CustomFieldInputs entity="area" value={form.values.attributes} onChange={(v) => form.setFieldValue("attributes", v)} />
         <Group justify="flex-end">
           <Button type="submit" loading={save.isPending}>

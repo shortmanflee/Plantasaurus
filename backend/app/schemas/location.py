@@ -7,6 +7,11 @@ from app.schemas.common import Timestamps
 from app.schemas.homeassistant import DEVICE_ID_PATTERN, HADeviceRef
 
 
+HUMIDITY_MONITOR_DESCRIPTION = (
+    "Home Assistant device labelled as a humidity monitor. Every spot in the area inherits it."
+)
+
+
 class AreaCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     environment: Environment = Environment.indoor
@@ -14,6 +19,9 @@ class AreaCreate(BaseModel):
     image_media_id: int | None = None
     sort_order: int = 0
     attributes: dict[str, Any] = Field(default_factory=dict)
+    humidity_monitor_device_id: str | None = Field(
+        default=None, pattern=DEVICE_ID_PATTERN, description=HUMIDITY_MONITOR_DESCRIPTION
+    )
 
 
 class AreaUpdate(BaseModel):
@@ -23,10 +31,14 @@ class AreaUpdate(BaseModel):
     image_media_id: int | None = None
     sort_order: int | None = None
     attributes: dict[str, Any] | None = None
+    humidity_monitor_device_id: str | None = Field(
+        default=None, pattern=DEVICE_ID_PATTERN, description=HUMIDITY_MONITOR_DESCRIPTION
+    )
 
 
 class AreaRead(AreaCreate, Timestamps):
     id: int
+    humidity_monitor: HADeviceRef | None
 
 
 class SpotTraits(BaseModel):
@@ -98,6 +110,7 @@ class SpotRead(SpotTraits, Timestamps):
     plant_monitor_device_id: str | None
     irrigation_zone: HADeviceRef | None
     plant_monitor: HADeviceRef | None
+    humidity_monitor: HADeviceRef | None = Field(description="The area's humidity monitor, inherited by the spot")
 
 
 class PositionCreate(BaseModel):
