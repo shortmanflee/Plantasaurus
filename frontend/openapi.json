@@ -3,7 +3,7 @@
   "info": {
     "title": "Plantasaurus",
     "description": "Track the plants in your house and garden.\n\nAuthenticate with a session cookie (`/api/v1/auth/login`) or an API token (`Authorization: Bearer pts_\u2026`, created under `/api/v1/tokens`).",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "paths": {
     "/api/v1/auth/status": {
@@ -11110,6 +11110,22 @@
           },
           "ranges": {
             "$ref": "#/components/schemas/SnapshotSpotRanges"
+          },
+          "last_events": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Last Events",
+            "description": "Latest occurred_at per care event type (every type a user can log except photo) across the instances currently active in this spot, including events from before they moved here. Every key is always present; null means never."
           }
         },
         "type": "object",
@@ -11140,7 +11156,8 @@
           "plant_monitor",
           "humidity_monitor",
           "occupants",
-          "ranges"
+          "ranges",
+          "last_events"
         ],
         "title": "SnapshotSpot"
       },

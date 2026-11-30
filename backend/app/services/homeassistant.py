@@ -10,18 +10,27 @@ import logging
 import os
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Literal
 
 import httpx
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app import __version__
 from app.config import get_settings, resolve_server_id
 from app.db import utcnow
-from app.models import Area, HAConfig, HADevice, Plant, PlantInstance, Spot
-from app.models.enums import InstanceStatus
+from app.models import (
+    Area,
+    HAConfig,
+    HADevice,
+    InstanceEvent,
+    Plant,
+    PlantInstance,
+    Spot,
+)
+from app.models.enums import CARE_EVENT_TYPES, InstanceStatus
 from app.models.homeassistant import ROLE_FLAGS, DeviceRole, device_problem
 from app.schemas.location import AreaRead, OccupantSummary, SpotRead
 from app.schemas.snapshot import (
@@ -279,6 +288,24 @@ def _plant_ranges(plant: Plant) -> PlantRanges:
     )
 
 
+def _last_events_by_spot(db: Session, spot_of: dict[int, int]) -> dict[int, dict[str, datetime]]:
+    """Latest care event of each type per spot, over the instances now in it, in one grouped query."""
+    if not spot_of:
+        return {}
+    latest: dict[int, dict[str, datetime]] = defaultdict(dict)
+    rows = db.execute(
+        select(InstanceEvent.instance_id, InstanceEvent.event_type, func.max(InstanceEvent.occurred_at))
+        .where(InstanceEvent.instance_id.in_(spot_of))
+        .where(InstanceEvent.event_type.in_([t.value for t in CARE_EVENT_TYPES]))
+        .group_by(InstanceEvent.instance_id, InstanceEvent.event_type)
+    )
+    for instance_id, event_type, occurred_at in rows:
+        spot = latest[spot_of[instance_id]]
+        if event_type not in spot or occurred_at > spot[event_type]:
+            spot[event_type] = occurred_at
+    return latest
+
+
 def build_snapshot(db: Session, *, include_archived: bool = False, server_id: str | None = None) -> HASnapshot:
     """Everything the Home Assistant integration shows, in one payload.
 
@@ -322,6 +349,7 @@ def build_snapshot(db: Session, *, include_archived: bool = False, server_id: st
             )
         )
 
+    last_events = _last_events_by_spot(db, {i.id: i.current_spot_id for i in instances if i.current_spot_id})
     spots = [spot for area in areas for spot in area.spots if include_archived or not spot.archived]
     ranges = ranges_for_spots(spots, plants_by_spot)
     bounds_fields = set(MetricBounds.model_fields)
@@ -333,6 +361,7 @@ def build_snapshot(db: Session, *, include_archived: bool = False, server_id: st
                 plant_count=ranges[spot.id].plant_count,
                 metrics=[MetricBounds(**m.model_dump(include=bounds_fields)) for m in ranges[spot.id].metrics],
             ),
+            last_events={t.value: last_events.get(spot.id, {}).get(t.value) for t in CARE_EVENT_TYPES},
         )
         for spot in spots
     ]

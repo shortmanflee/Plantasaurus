@@ -704,8 +704,9 @@ def build_server(backend: Backend, *, auth: AuthProvider | None = None) -> FastM
     @mcp.tool(annotations=READ, tags={"homeassistant"})
     async def get_homeassistant_snapshot(include_archived: bool = False) -> dict:
         """Everything the Home Assistant integration shows, in one call: the server's stable id and version,
-        areas, spots (with occupants, linked devices and tolerable ranges), every plant (with its care ranges,
-        active count and spots) and current device issues."""
+        areas, spots (with occupants, linked devices, tolerable ranges and last_events: when each care event type
+        was last logged on the plants now in the spot), every plant (with its care ranges, active count and spots)
+        and current device issues."""
         return await api.get("/homeassistant/snapshot", include_archived=include_archived)
 
     @mcp.tool(annotations={**UPDATE, "openWorldHint": True}, tags={"homeassistant"})
