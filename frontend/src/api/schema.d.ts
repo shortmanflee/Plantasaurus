@@ -3083,6 +3083,13 @@ export interface components {
              */
             occupants: components["schemas"]["OccupantSummary"][];
             ranges: components["schemas"]["SnapshotSpotRanges"];
+            /**
+             * Last Events
+             * @description Latest occurred_at per care event type (every type a user can log except photo) across the instances currently active in this spot, including events from before they moved here. Every key is always present; null means never.
+             */
+            last_events: {
+                [key: string]: string | null;
+            };
         };
         /** SnapshotSpotRanges */
         SnapshotSpotRanges: {

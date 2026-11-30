@@ -27,6 +27,11 @@ class SnapshotSpotRanges(ResponseModel):
 class SnapshotSpot(SpotRead):
     occupants: list[OccupantSummary] = Field(description="Active instances here, by plant name then instance id")
     ranges: SnapshotSpotRanges
+    last_events: dict[str, datetime | None] = Field(
+        description="Latest occurred_at per care event type (every type a user can log except photo) across the "
+        "instances currently active in this spot, including events from before they moved here. Every key is "
+        "always present; null means never."
+    )
 
 
 class RangeBounds(ResponseModel):

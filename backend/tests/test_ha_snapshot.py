@@ -42,7 +42,7 @@ def planted(client, garden):
 def test_snapshot_shape(client, planted):
     snap = client.get(SNAPSHOT).json()
     assert snap["api_version"] == 1
-    assert snap["server"]["version"] == "0.2.0" and len(snap["server"]["id"]) == 32
+    assert snap["server"]["version"] == "0.3.0" and len(snap["server"]["id"]) == 32
     assert snap["generated_at"]
     assert [a["name"] for a in snap["areas"]] == ["Back Garden", "Living Room"]
     assert set(snap["areas"][0]) >= {"id", "name", "environment", "sort_order", "humidity_monitor"}
@@ -50,7 +50,7 @@ def test_snapshot_shape(client, planted):
     spots = {s["id"]: s for s in snap["spots"]}
     sill = spots[planted["sill"]["id"]]
     assert set(sill) >= {"area_id", "spot_type", "aspect", "archived", "plant_monitor_device_id", "plant_monitor",
-                         "irrigation_zone", "humidity_monitor", "occupants", "ranges"}
+                         "irrigation_zone", "humidity_monitor", "occupants", "ranges", "last_events"}
     assert sill["occupants"] == [
         {"instance_id": planted["ferns"]["id"], "plant_id": planted["fern"]["id"], "plant_name": "Boston fern",
          "nickname": None, "quantity": 3, "position_id": None, "position_label": None},
@@ -151,8 +151,13 @@ def test_snapshot_query_count_does_not_grow_with_spots(client, garden):
                 "/api/v1/spots", json={"area_id": garden["living"]["id"], "name": f"Shelf {i}", "position_count": 2}
             ).json()
             positions = client.get(f"/api/v1/spots/{spot['id']}/positions").json()
-            _instance(client, plants[i % 3]["id"], position_id=positions[0]["id"])
-            _instance(client, plants[(i + 1) % 3]["id"], spot_id=spot["id"], quantity=2)
+            placed = [
+                _instance(client, plants[i % 3]["id"], position_id=positions[0]["id"]),
+                _instance(client, plants[(i + 1) % 3]["id"], spot_id=spot["id"], quantity=2),
+            ]
+            for inst in placed:
+                for event_type in ("watered", "fed", "note", "watered"):
+                    client.post("/api/v1/events", json={"instance_id": inst["id"], "event_type": event_type})
 
     def fetch():
         assert client.get(SNAPSHOT).status_code == 200
@@ -163,6 +168,57 @@ def test_snapshot_query_count_does_not_grow_with_spots(client, garden):
     assert len(client.get(SNAPSHOT).json()["spots"]) == 12
     assert _count_statements(fetch) == small
     assert small <= 12, small
+    assert any(s["last_events"]["watered"] for s in client.get(SNAPSHOT).json()["spots"])
+
+
+# ---- Last events ------------------------------------------------------------
+
+
+def _log(client, instance_id, event_type, ago):
+    when = (utcnow() - ago).isoformat()
+    r = client.post("/api/v1/events", json={"instance_id": instance_id, "event_type": event_type, "occurred_at": when})
+    assert r.status_code == 201, r.text
+    return r.json()["occurred_at"]
+
+
+def _last_events(client, spot_id, **params):
+    return next(s for s in client.get(SNAPSHOT, params=params).json()["spots"] if s["id"] == spot_id)["last_events"]
+
+
+CARE_KEYS = {"watered", "fed", "pruned", "pest_disease", "treated", "flowered", "fruited", "harvested", "note"}
+
+
+def test_last_events_latest_across_spot_instances(client, planted):
+    _log(client, planted["monty"]["id"], "watered", timedelta(days=1))
+    recent = _log(client, planted["ferns"]["id"], "watered", timedelta(hours=1))
+    _log(client, planted["ferns"]["id"], "watered", timedelta(days=3))
+    _log(client, planted["ferns"]["id"], "photo", timedelta(minutes=5))
+    last = _last_events(client, planted["sill"]["id"])
+    assert set(last) == CARE_KEYS  # no system types, no photo
+    assert last["watered"] == recent and last["fed"] is None
+    assert all(v is None for k, v in last.items() if k != "watered")
+
+
+def test_last_events_follow_current_occupants(client, planted):
+    sill, bed = planted["sill"]["id"], planted["bed"]["id"]
+    # retired instance on the sill: its events no longer count
+    dead = _instance(client, planted["fern"]["id"], spot_id=sill)
+    _log(client, dead["id"], "fed", timedelta(hours=1))
+    client.post(f"/api/v1/instances/{dead['id']}/retire", json={"status": "dead"})
+    # Monty leaves the sill for the bed, taking its history with it
+    watered = _log(client, planted["monty"]["id"], "watered", timedelta(hours=2))
+    client.post(f"/api/v1/instances/{planted['monty']['id']}/move", json={"spot_id": bed})
+
+    assert _last_events(client, sill)["fed"] is None
+    assert _last_events(client, sill)["watered"] is None
+    assert _last_events(client, bed)["watered"] == watered  # from before it moved in
+
+
+def test_last_events_empty_and_archived_spots(client, planted):
+    shed = client.post("/api/v1/spots", json={"area_id": planted["garden"]["id"], "name": "Shed", "archived": True})
+    client.post(f"/api/v1/instances/{planted['bed_fern']['id']}/retire", json={"status": "dead"})
+    assert _last_events(client, planted["bed"]["id"]) == dict.fromkeys(CARE_KEYS)
+    assert _last_events(client, shed.json()["id"], include_archived=True) == dict.fromkeys(CARE_KEYS)
 
 
 # ---- Server id --------------------------------------------------------------

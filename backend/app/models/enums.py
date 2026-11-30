@@ -91,6 +91,9 @@ SYSTEM_EVENT_TYPES = {
     EventType.assessment,
 }
 
+# Care events a user logs, as reported per spot in the HA snapshot's `last_events`.
+CARE_EVENT_TYPES = tuple(t for t in EventType if t not in SYSTEM_EVENT_TYPES and t is not EventType.photo)
+
 
 class YesNoMaybe(StrEnum):
     yes = "yes"
